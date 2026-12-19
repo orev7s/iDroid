@@ -325,19 +325,10 @@ final class IosFileTree {
 
     /** f and, for a folder, everything in it; a link is removed, never followed. */
     static boolean delete(File f) {
-        if (f.isDirectory() && !isLink(f)) {
+        if (Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             File[] all = f.listFiles();
             if (all != null) for (File c : all) delete(c);
         }
         return f.delete();
-    }
-
-    static boolean isLink(File f) {
-        try {
-            File here = f.getAbsoluteFile();
-            return !RealPath.canonical(here).equals(here.getPath());
-        } catch (IOException e) {
-            return true;
-        }
     }
 }

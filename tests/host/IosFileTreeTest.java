@@ -362,6 +362,23 @@ public final class IosFileTreeTest {
             Files.createDirectories(root);
             Files.createDirectories(outside);
 
+            // A mounted storage directory may itself be reached through an alias.
+            Path aliasRoot = Files.createSymbolicLink(tmp.resolve("storage-alias"), root);
+            Path folder = Files.createDirectory(root.resolve("ordinary-folder"));
+            writeText(folder.resolve("note"), "note");
+            check(IosFileTree.delete(aliasRoot.resolve("ordinary-folder").toFile()),
+                    "a real directory beneath an aliased parent can be removed");
+
+            Path missing = root.resolve("not-created");
+            check(RealPath.canonical(aliasRoot.resolve("not-created/note").toFile())
+                            .equals(root.toRealPath().resolve("not-created/note").toString()),
+                    "ordinary missing suffix follows its existing parent");
+            Path dangling = Files.createSymbolicLink(root.resolve("unfinished-alias"), missing);
+            try {
+                RealPath.canonical(dangling.toFile());
+                throw new AssertionError("unresolved alias reported as a known location");
+            } catch (java.nio.file.NoSuchFileException expected) { }
+
             Path outsideSecret = outside.resolve("secret.txt");
             writeText(outsideSecret, "do-not-delete");
 

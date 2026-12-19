@@ -19,30 +19,22 @@ final class RealPath {
     private RealPath() { }
 
     static String canonical(File file) throws IOException {
-        Path path = file.toPath();
-        try {
-            return path.toRealPath().toString();
-        } catch (NoSuchFileException notYet) {
-            // Resolve the closest existing ancestor and reattach the missing suffix.
+        Path current = file.toPath().toAbsolutePath();
+        ArrayDeque<Path> missing = new ArrayDeque<>();
+        for (;;) {
+            try {
+                Path resolved = current.toRealPath();
+                for (Path name : missing) resolved = resolved.resolve(name);
+                return resolved.normalize().toString();
+            } catch (NoSuchFileException e) {
+                Path name = current.getFileName();
+                // Only append genuinely absent components, never unresolved links or
+                // a parent step through a directory that does not yet exist.
+                if (name == null || name.toString().equals("..")
+                        || !Files.notExists(current, LinkOption.NOFOLLOW_LINKS)) throw e;
+                missing.addFirst(name);
+                current = current.getParent();
+            }
         }
-        Path existing = path.toAbsolutePath();
-        ArrayDeque<Path> tail = new ArrayDeque<>();
-        while (existing != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
-            Path name = existing.getFileName();
-            if (name != null) tail.addFirst(name);
-            existing = existing.getParent();
-        }
-        if (existing == null) return path.toAbsolutePath().normalize().toString();
-        Path resolved;
-        try {
-            resolved = existing.toRealPath();
-        } catch (IOException dangling) {
-            // A dangling symlink has no real path. File.getCanonicalPath still resolves the
-            // link target textually, which is enough for containment checks.
-            String base = existing.toFile().getCanonicalPath();
-            resolved = existing.getFileSystem().getPath(base);
-        }
-        for (Path name : tail) resolved = resolved.resolve(name);
-        return resolved.normalize().toString();
     }
 }
