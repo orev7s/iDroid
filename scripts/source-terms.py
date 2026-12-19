@@ -17,6 +17,9 @@ MARKER = re.compile(r'^\s*(/\*+|\*+(?!/)|//+|#+|;+|--)\s?')
 # A copyright line: the word and a year, a (c) or a "by"; not "copyright notice" in a clause.
 HOLDER = re.compile(r'(?i)^\s*(copyright\s*(\(c\)|©|\d|by\b)|\(c\)\s*\d)')
 TERMS = re.compile(r'(?i)permission|redistribution|licen[cs]e')
+# A grant can start on the holder line itself. Don't split merely on "License" in a name.
+INLINE_CLAUSE = re.compile(r'(?i)\b(?:permission\s+(?:is|to)\b|'
+                           r'redistribution\s+(?:and|in|of)\b|licen[cs]ed under\b)')
 
 
 def terms(text):
@@ -41,8 +44,17 @@ def terms(text):
     # two sources' terms apart.
     rest, notice = [], False
     for line in lines:
-        notice = bool(HOLDER.match(line)) or (
-            notice and bool(line.strip()) and not TERMS.search(line))
+        if HOLDER.match(line):
+            clause = INLINE_CLAUSE.search(line)
+            if not clause:
+                notice = True
+                continue
+            # Preserve any conditions between the owner and the grant. If the owner has
+            # no clear separator, retaining it is safer than grouping different terms.
+            end_of_owner = re.search(r'[.;:]\s+', line[:clause.start()])
+            if end_of_owner:
+                line = line[end_of_owner.end():]
+        notice = notice and bool(line.strip()) and not TERMS.search(line)
         if not notice:
             rest.append(line)
     rest = '\n'.join(rest)

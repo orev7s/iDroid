@@ -12,6 +12,26 @@ spec.loader.exec_module(source_terms)
 
 
 class Terms(unittest.TestCase):
+    def test_inline_permission_clause_has_the_same_key_as_a_separate_line(self):
+        clause = "Permission is hereby granted to use this file."
+        inline = source_terms.terms(f"// Copyright (c) 2024 Example. {clause}\n")
+        separate = source_terms.terms(f"// Copyright (c) 2025 Other\n//\n// {clause}\n")
+        self.assertIsNotNone(inline)
+        self.assertEqual(inline[1], separate[1])
+        self.assertIn("Copyright (c) 2024 Example.", inline[0])
+        limited = source_terms.terms(f"// Copyright (c) 2024 Example. Research use only. {clause}\n")
+        self.assertIn("research use only", limited[1])
+
+    def test_license_in_holder_name_is_not_itself_a_grant(self):
+        self.assertIsNone(source_terms.terms("// Copyright (c) 2024 License Research Group\n"))
+
+    def test_differently_worded_terms_need_no_blank_after_the_notice(self):
+        for clause in ("Redistribution in binary form is permitted.",
+                       "The license grants permission for this use."):
+            with self.subTest(clause=clause):
+                self.assertEqual(source_terms.terms(f"// Copyright (c) 2024 Example\n"
+                                                    f"// {clause}\n")[1], clause.lower())
+
     def test_notice_followed_by_terms_without_blank_line(self):
         text = (
             "/* Copyright (c) 2024 Example\n"
