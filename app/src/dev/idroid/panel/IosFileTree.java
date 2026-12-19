@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
@@ -270,6 +271,16 @@ final class IosFileTree {
 
     /** base/rel, if it stays inside base through links; throws otherwise. */
     static File inside(File base, String rel, String id) throws FileNotFoundException {
+        return inside(base, rel, id, false);
+    }
+
+    /** A stale document ID can still unlink a dangling leaf under a resolved in-root parent. */
+    static File forDeletion(File base, String rel, String id) throws FileNotFoundException {
+        return inside(base, rel, id, true);
+    }
+
+    private static File inside(File base, String rel, String id, boolean forDeletion)
+            throws FileNotFoundException {
         // A document id must name the root only by its empty path. In particular,
         // an alias like "folder/.." must not permit deletion of the root.
         if (!rel.isEmpty()) {
@@ -280,7 +291,16 @@ final class IosFileTree {
         File f = rel.isEmpty() ? base : new File(base, rel);
         try {
             String b = RealPath.canonical(base);
-            String p = RealPath.canonical(f);
+            String p;
+            try {
+                p = RealPath.canonical(f);
+            } catch (NoSuchFileException e) {
+                if (!forDeletion || rel.isEmpty() || !Files.isSymbolicLink(f.toPath())) throw e;
+                // Resolve the parent, not the missing target. delete() never follows the leaf.
+                String parent = f.getParentFile().toPath().toRealPath().toString();
+                f = new File(parent, f.getName());
+                p = f.getPath();
+            }
             String prefix = b.endsWith(File.separator) ? b : b + File.separator;
             if (!p.equals(b) && !p.startsWith(prefix))
                 throw new FileNotFoundException(id + " leaves its root");

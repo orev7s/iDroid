@@ -14,6 +14,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
@@ -400,10 +401,19 @@ final class SileoBootstrap {
                 while (relLink.startsWith("./")) relLink = relLink.substring(2);
                 while (relLink.startsWith("/")) relLink = relLink.substring(1);
                 File target = new File(destRoot, relLink);
+                boolean targetInside;
+                try {
+                    targetInside = !hasParentTraversal(relLink)
+                            && RealPath.canonical(target).startsWith(rootCanon + File.separator);
+                } catch (NoSuchFileException e) {
+                    // An unresolved source cannot be checked against the root. Skip this entry,
+                    // not the remainder of the archive, and leave any existing destination alone.
+                    skipTarPayload(in, size);
+                    continue;
+                }
                 mkdirs0755(dst.getParentFile(), destRoot, modes);
                 Files.deleteIfExists(dst.toPath());
-                if (!hasParentTraversal(relLink)
-                        && RealPath.canonical(target).startsWith(rootCanon + File.separator)) {
+                if (targetInside) {
                     try {
                         Files.createLink(dst.toPath(), target.toPath());
                     } catch (IOException | UnsupportedOperationException e) {

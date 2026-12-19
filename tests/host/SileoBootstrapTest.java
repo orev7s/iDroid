@@ -205,6 +205,20 @@ public final class SileoBootstrapTest {
                         tmp.resolve("truncated-tar").toFile(), SileoBootstrap::setPosixMode);
                 throw new AssertionError("truncated tar header accepted");
             } catch (java.io.EOFException expected) { }
+            // An unresolved hard-link source doesn't prevent the next regular file from unpacking.
+            Path hardLinkRoot = Files.createDirectory(tmp.resolve("hard-link-root"));
+            Files.createSymbolicLink(hardLinkRoot.resolve("source"), hardLinkRoot.resolve("missing"));
+            Path existing = Files.write(hardLinkRoot.resolve("alias"), new byte[]{7});
+            ByteArrayOutputStream hardLinkTar = new ByteArrayOutputStream();
+            writeTarEntry(hardLinkTar, "alias", 0644, (byte) '1', "source", null);
+            writeTarEntry(hardLinkTar, "later", 0644, (byte) '0', null, new byte[]{9});
+            hardLinkTar.write(new byte[1024]);
+            SileoBootstrap.extractTar(new ByteArrayInputStream(hardLinkTar.toByteArray()),
+                    hardLinkRoot.toFile(), SileoBootstrap::setPosixMode);
+            check(Arrays.equals(Files.readAllBytes(existing), new byte[]{7}), "unresolved link preserves destination");
+            check(Arrays.equals(Files.readAllBytes(hardLinkRoot.resolve("later")), new byte[]{9}),
+                    "later regular file extracted");
+
             File root = tmp.resolve("root").toFile();
             SileoBootstrap.Archive apk1 = archive(buildSampleTar("v1"));
             SileoBootstrap.Archive apk2 = archive(buildSampleTar("v2-upgraded"));

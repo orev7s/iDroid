@@ -10,6 +10,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
@@ -104,12 +105,23 @@ final class BundleAssets {
                 if (e.isDirectory() || !e.getName().startsWith(prefix)) continue;
                 String rel = e.getName().substring(prefix.length());
                 File f = new File(to, rel);
-                if (!RealPath.canonical(f).startsWith(rootPrefix)) {
-                    canStamp = false;
-                    continue;
+                File parent = f.getParentFile();
+                boolean replaceDangling = false;
+                try {
+                    if (!RealPath.canonical(f).startsWith(rootPrefix)) {
+                        canStamp = false;
+                        continue;
+                    }
+                } catch (NoSuchFileException unresolved) {
+                    // A dangling leaf can be replaced by rename without opening its target.
+                    // An unresolved ancestor cannot be used as an installation directory.
+                    if (!isReplaceableDanglingLeaf(f, parent, root)) {
+                        canStamp = false;
+                        continue;
+                    }
+                    replaceDangling = true;
                 }
                 files++;
-                File parent = f.getParentFile();
                 if (!parent.mkdirs() && !parent.isDirectory())
                     throw new IOException("cannot create bundle directory: " + parent);
                 ensureDirModes(parent, to, verifiedDirs, chmod);
@@ -118,7 +130,7 @@ final class BundleAssets {
                     bytes = readAll(in, e.getSize());
                 }
                 int mode = (executableFiles || isMachO(bytes)) ? 0755 : 0644;
-                if (f.exists() && f.length() == bytes.length
+                if (!replaceDangling && f.exists() && f.length() == bytes.length
                         && Arrays.equals(bytes, readAll(f, bytes.length))) {
                     chmod.chmod(f, mode);
                 } else {
@@ -157,6 +169,15 @@ final class BundleAssets {
             }
         }
         return files;
+    }
+
+    private static boolean isReplaceableDanglingLeaf(File file, File parent, File root) throws IOException {
+        if (!Files.isSymbolicLink(file.toPath())) return false;
+        try {
+            return parent.toPath().toRealPath().startsWith(root.toPath());
+        } catch (NoSuchFileException e) {
+            return false;
+        }
     }
 
     private static String stampHeaderPrefix(File archive, String prefix, File root, boolean executableFiles)

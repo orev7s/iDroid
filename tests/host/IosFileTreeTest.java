@@ -362,6 +362,16 @@ public final class IosFileTreeTest {
             Files.createDirectories(root);
             Files.createDirectories(outside);
 
+            // Resolve the same pathname before and after an ordinary symlink-to-directory swap.
+            Path originalDir = Files.createDirectory(root.resolve("original-dir"));
+            Path replaced = Files.createSymbolicLink(root.resolve("replaced-dir"), originalDir);
+            check(RealPath.canonical(replaced.toFile()).equals(originalDir.toRealPath().toString()),
+                    "original link resolves to its target");
+            Files.delete(replaced);
+            Files.createDirectory(replaced);
+            check(RealPath.canonical(replaced.toFile()).equals(replaced.toRealPath().toString()),
+                    "the replacement resolves as the new directory");
+
             // A mounted storage directory may itself be reached through an alias.
             Path aliasRoot = Files.createSymbolicLink(tmp.resolve("storage-alias"), root);
             Path folder = Files.createDirectory(root.resolve("ordinary-folder"));
@@ -378,6 +388,21 @@ public final class IosFileTreeTest {
                 RealPath.canonical(dangling.toFile());
                 throw new AssertionError("unresolved alias reported as a known location");
             } catch (java.nio.file.NoSuchFileException expected) { }
+
+            Path target = root.resolve("temporary-note");
+            writeText(target, "note");
+            Path staleLink = Files.createSymbolicLink(root.resolve("previously-listed"), target);
+            String staleId = "phone.files:previously-listed";
+            check(names(IosFileTree.listChildren(aliasRoot.toFile(), "", "phone.files:"))
+                    .contains(staleLink.getFileName().toString()), "the valid link is initially listed");
+            Files.delete(target);
+            try {
+                IosFileTree.inside(aliasRoot.toFile(), staleLink.getFileName().toString(), staleId);
+                throw new AssertionError("normal resolution accepted an unresolved leaf");
+            } catch (FileNotFoundException expected) { }
+            check(IosFileTree.delete(IosFileTree.forDeletion(aliasRoot.toFile(),
+                    staleLink.getFileName().toString(), staleId)), "deletion accepts a stale document ID");
+            check(!Files.exists(staleLink, LinkOption.NOFOLLOW_LINKS), "dangling link was removed");
 
             Path outsideSecret = outside.resolve("secret.txt");
             writeText(outsideSecret, "do-not-delete");
