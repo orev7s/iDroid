@@ -110,6 +110,9 @@ func (b *sparseBundle) band(i int64) (*os.File, error) {
 }
 
 func (b *sparseBundle) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, errors.New("sparse bundle read at negative offset")
+	}
 	n := 0
 	for n < len(p) {
 		pos := off + int64(n)
