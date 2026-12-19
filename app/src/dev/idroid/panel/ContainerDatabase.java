@@ -20,7 +20,8 @@ final class ContainerDatabase {
     static boolean isDefaultBoot(List<String> args) {
         for (int i = 0; i < args.size();) {
             String option = args.get(i);
-            if (!option.startsWith("-") || option.equals("--root") || option.equals("--panel-socket"))
+            if (!option.startsWith("-") || option.equals("--root") || option.equals("--scratch")
+                    || option.equals("--panel-socket"))
                 return false;
             i += BootStats.optionWidth(option);
             if (i > args.size()) return false;

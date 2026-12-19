@@ -95,7 +95,7 @@ yet to write `IconState.plist`, the app can move that file to `references.sqlite
 beside it so `containermanagerd` can create a fresh database. This happens only once,
 for a nonempty file up to 16 MiB with every byte zero and no SQLite journal, WAL,
 shared-memory file or previous backup. A database error alone never triggers a move.
-Boots with a custom root, panel socket, or guest program leave this file alone.
+Boots with a custom root, scratch directory, panel socket, or guest program leave this file alone.
 
 ### A second device: Apple Watch (experimental)
 

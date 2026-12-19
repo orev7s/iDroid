@@ -29,6 +29,7 @@ public final class ContainerDatabaseTest {
         try {
             // ikernel.args can override the root or name its own guest executable before launchd.
             check(ContainerDatabase.isDefaultBoot(Arrays.asList("--sileo", "--refresh", "60")), temp);
+            check(!ContainerDatabase.isDefaultBoot(Arrays.asList("--scratch", "/diagnostic")), temp);
             check(!ContainerDatabase.isDefaultBoot(Arrays.asList("--root", "/other-volume")), temp);
             check(!ContainerDatabase.isDefaultBoot(Arrays.asList("--refresh", "60", "/bin/sh")), temp);
             check(!ContainerDatabase.isDefaultBoot(Arrays.asList("--panel-socket", "/other-panel")), temp);
