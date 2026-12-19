@@ -20,6 +20,7 @@ import java.io.FilterInputStream;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class SileoBootstrapTest {
@@ -116,7 +117,7 @@ public final class SileoBootstrapTest {
     private static void download(Path tmp) throws Exception {
         byte[] a = "bootstrap".getBytes(StandardCharsets.UTF_8), b = "package".getBytes(StandardCharsets.UTF_8);
         List<SileoDownload.Item> items = SileoDownload.parse(
-                "a.tar.zst\t" + a.length + "\t" + sha256(a) + "\thttps://one.invalid/a\n"
+                "a.tar.zst\t" + a.length + "\t" + sha256(a).toUpperCase(Locale.ROOT) + "\thttps://one.invalid/a\n"
                 + "b.deb\t" + b.length + "\t" + sha256(b) + "\thttps://two.invalid/b\n");
         check(items.size() == 2 && items.get(1).url.equals("https://two.invalid/b"), "listing parsed");
         String notHex = String.join("", java.util.Collections.nCopies(64, "z"));
