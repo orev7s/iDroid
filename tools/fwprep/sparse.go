@@ -192,6 +192,9 @@ func openSparseImage(f io.ReaderAt, fileSize int64) (*sparseImage, error) {
 func (s *sparseImage) Size() int64 { return s.size }
 
 func (s *sparseImage) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, errors.New("sparse image read at negative offset")
+	}
 	n := 0
 	for n < len(p) {
 		pos := off + int64(n)
