@@ -615,7 +615,7 @@ final class MacControls extends FrameLayout {
         if (down) {
             int ch = e.getUnicodeChar();
             if (ch >= 0x20 && ch <= 0x7E) {
-                typeChar((char) ch);
+                tapCharKey(MacKeyMap.charKey((char) ch));
                 return true;
             }
         }
@@ -654,7 +654,7 @@ final class MacControls extends FrameLayout {
         TextView button = keyChip(getContext().getString(label), v -> {
             if (shortcuts.getVisibility() != VISIBLE) return;
             if (control) sendHid(HID_LCTRL, true);
-            typeChar(key);
+            tapCharKey(MacKeyMap.charKey(key));
             if (control) sendHid(HID_LCTRL, false);
         });
         button.setPadding(dp(6), dp(6), dp(6), dp(6));
@@ -710,12 +710,11 @@ final class MacControls extends FrameLayout {
                 return false;
             }
         }
-        for (int i = 0; i < text.length(); i++) typeChar(text.charAt(i));
+        for (int i = 0; i < text.length(); i++) tapCharKey(MacKeyMap.charKey(text, i));
         return true;
     }
 
-    private void typeChar(char c) {
-        int key = MacKeyMap.charKey(c);
+    private void tapCharKey(int key) {
         if (key != 0) tapHid(MacKeyMap.charUsage(key), MacKeyMap.charShifted(key));
     }
 
