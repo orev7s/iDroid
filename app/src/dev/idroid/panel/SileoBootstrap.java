@@ -311,7 +311,7 @@ final class SileoBootstrap {
                 if (Files.isSymbolicLink(cur.toPath()) && !Files.exists(cur.toPath())) {
                     return false;
                 }
-                String canon = cur.getCanonicalPath();
+                String canon = RealPath.canonical(cur);
                 if (!canon.equals(rootCanon) && !canon.startsWith(rootCanon + File.separator)) {
                     return false;
                 }
@@ -323,11 +323,11 @@ final class SileoBootstrap {
 
     private static void mkdirs0755(File dir, File stopAt, ModeSetter modes) throws IOException {
         if (dir == null) return;
-        String stopCanon = stopAt.getCanonicalPath();
+        String stopCanon = RealPath.canonical(stopAt);
         if (!dir.isDirectory()) dir.mkdirs();
         for (File d = dir; d != null; d = d.getParentFile()) {
             if (d.isDirectory()) {
-                String canon = d.getCanonicalPath();
+                String canon = RealPath.canonical(d);
                 if (canon.equals(stopCanon) || canon.startsWith(stopCanon + File.separator)) {
                     modes.setMode(d, 0755, true);
                 }
@@ -337,7 +337,7 @@ final class SileoBootstrap {
     }
 
     static void extractTar(InputStream in, File destRoot, ModeSetter modes) throws IOException {
-        String rootCanon = destRoot.getCanonicalPath();
+        String rootCanon = RealPath.canonical(destRoot);
         byte[] hdr = new byte[512];
         byte[] buf = new byte[65536];
         String nextPath = null;
@@ -403,7 +403,7 @@ final class SileoBootstrap {
                 mkdirs0755(dst.getParentFile(), destRoot, modes);
                 Files.deleteIfExists(dst.toPath());
                 if (!hasParentTraversal(relLink)
-                        && target.getCanonicalPath().startsWith(rootCanon + File.separator)) {
+                        && RealPath.canonical(target).startsWith(rootCanon + File.separator)) {
                     try {
                         Files.createLink(dst.toPath(), target.toPath());
                     } catch (IOException | UnsupportedOperationException e) {

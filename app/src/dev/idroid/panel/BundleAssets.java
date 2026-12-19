@@ -50,7 +50,7 @@ final class BundleAssets {
 
     /** Returns a deterministic stamp file path outside the guest root for {@code prefix} and {@code to}. */
     static File stampFile(File stampDir, String prefix, File to) throws IOException {
-        return new File(stampDir, sha256Hex(prefix + "\0" + to.getCanonicalPath()) + ".stamp");
+        return new File(stampDir, sha256Hex(prefix + "\0" + RealPath.canonical(to)) + ".stamp");
     }
 
     private static String sha256Hex(String text) {
@@ -87,7 +87,7 @@ final class BundleAssets {
      */
     static int install(File archive, String prefix, File to, boolean executableFiles, ModeSetter chmod,
                        File stampFile) throws IOException {
-        File root = to.getCanonicalFile();
+        File root = new File(RealPath.canonical(to));
         String rootPrefix = root.getPath() + File.separator;
         String headerPrefix = stampFile != null ? stampHeaderPrefix(archive, prefix, root, executableFiles) : null;
         if (stampFile != null) {
@@ -104,7 +104,7 @@ final class BundleAssets {
                 if (e.isDirectory() || !e.getName().startsWith(prefix)) continue;
                 String rel = e.getName().substring(prefix.length());
                 File f = new File(to, rel);
-                if (!f.getCanonicalPath().startsWith(rootPrefix)) {
+                if (!RealPath.canonical(f).startsWith(rootPrefix)) {
                     canStamp = false;
                     continue;
                 }
@@ -161,7 +161,7 @@ final class BundleAssets {
 
     private static String stampHeaderPrefix(File archive, String prefix, File root, boolean executableFiles)
             throws IOException {
-        return "v2\t" + archive.getCanonicalPath() + "\t" + archive.length() + "\t"
+        return "v2\t" + RealPath.canonical(archive) + "\t" + archive.length() + "\t"
                 + archive.lastModified() + "\t" + prefix + "\t" + root.getPath() + "\t"
                 + (executableFiles ? 1 : 0) + "\t";
     }
@@ -209,7 +209,7 @@ final class BundleAssets {
             }
             String rel = line.substring(t3 + 1);
             File f = new File(to, rel);
-            if (!f.isFile() || !f.getCanonicalPath().startsWith(rootPrefix)) return 0;
+            if (!f.isFile() || !RealPath.canonical(f).startsWith(rootPrefix)) return 0;
             if (f.length() != len || f.lastModified() != mtime) return 0;
             entries.add(new StampedEntry(f, mode));
         }
