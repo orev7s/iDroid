@@ -612,16 +612,20 @@ var guestMetaXattrs = [...]string{"user.idroid.mode", "user.idroid.owner"}
 
 func readGuestMetaXattrs(fd int) map[string][]byte {
 	var saved map[string][]byte
-	var buf [64]byte
 	for _, name := range guestMetaXattrs {
-		n, err := unix.Fgetxattr(fd, name, buf[:])
+		size, err := unix.Fgetxattr(fd, name, nil)
+		if err != nil || size <= 0 {
+			continue
+		}
+		buf := make([]byte, size)
+		n, err := unix.Fgetxattr(fd, name, buf)
 		if err != nil || n <= 0 {
 			continue
 		}
 		if saved == nil {
 			saved = make(map[string][]byte, len(guestMetaXattrs))
 		}
-		saved[name] = append([]byte(nil), buf[:n]...)
+		saved[name] = buf[:n]
 	}
 	return saved
 }

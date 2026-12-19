@@ -962,3 +962,30 @@ func TestDataCmdSpringBoardPreservesXMLAndRejectsSymlink(t *testing.T) {
 		t.Fatalf("symlink target was modified by dataCmd")
 	}
 }
+
+// Guest metadata xattrs longer than the old fixed scan buffer must survive too.
+func TestSyncSpringBoardIslandFillPreservesLongGuestXattr(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, springBoardManagedRelPath)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePlist(path, map[string]any{"Unrelated": true}); err != nil {
+		t.Fatal(err)
+	}
+	want := bytes.Repeat([]byte("long-owner-tag-"), 8) // 120 bytes, over 64
+	if err := unix.Setxattr(path, "user.idroid.owner", want, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := syncSpringBoardManagedPrefs(root, false, false, true); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]byte, len(want)+16)
+	n, err := unix.Lgetxattr(path, "user.idroid.owner", got)
+	if err != nil {
+		t.Fatalf("owner xattr lost: %v", err)
+	}
+	if !bytes.Equal(got[:n], want) {
+		t.Fatalf("owner xattr = %q, want %q", got[:n], want)
+	}
+}
