@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.List;
 import java.util.Objects;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
@@ -14,6 +15,18 @@ import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
  * left entirely zero-filled by an interrupted first boot (#1200, #2492). */
 final class ContainerDatabase {
     private ContainerDatabase() { }
+
+    /** Never repair the default data volume on behalf of a developer's other guest. */
+    static boolean isDefaultBoot(List<String> args) {
+        for (int i = 0; i < args.size();) {
+            String option = args.get(i);
+            if (!option.startsWith("-") || option.equals("--root") || option.equals("--panel-socket"))
+                return false;
+            i += BootStats.optionWidth(option);
+            if (i > args.size()) return false;
+        }
+        return true;
+    }
 
     static boolean setAsideIfZero(Path root) throws IOException {
         if (!Files.isDirectory(root, NOFOLLOW_LINKS)) return false;

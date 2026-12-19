@@ -27,6 +27,12 @@ public final class ContainerDatabaseTest {
     public static void main(String[] args) throws IOException {
         Path temp = Files.createTempDirectory("container-db");
         try {
+            // ikernel.args can override the root or name its own guest executable before launchd.
+            check(ContainerDatabase.isDefaultBoot(Arrays.asList("--sileo", "--refresh", "60")), temp);
+            check(!ContainerDatabase.isDefaultBoot(Arrays.asList("--root", "/other-volume")), temp);
+            check(!ContainerDatabase.isDefaultBoot(Arrays.asList("--refresh", "60", "/bin/sh")), temp);
+            check(!ContainerDatabase.isDefaultBoot(Arrays.asList("--panel-socket", "/other-panel")), temp);
+            check(!ContainerDatabase.isDefaultBoot(Arrays.asList("--refresh")), temp);
             Path root = temp.resolve("root");
             Path library = root.resolve("private/var/mobile/Library");
             Path dir = library.resolve("MobileContainerManager");

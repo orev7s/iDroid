@@ -296,9 +296,10 @@ final class Kernel {
         boolean requestsGpu = BootStats.requestsGpu(cmd);
         if (device.ios()) Locales.reduceTransparency(c, root, cpuDisplay);
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
-        if (device == Device.PHONE && program.isEmpty() && !extra.contains("--panel-socket") && Setup.firstBoot(c)) {
+        if (device == Device.PHONE && program.isEmpty() && ContainerDatabase.isDefaultBoot(extra)
+                && Setup.firstBoot(c)) {
             try {
-                if (ContainerDatabase.setAsideIfZero(new File(home, "root").toPath()))
+                if (ContainerDatabase.setAsideIfZero(root.toPath()))
                     Log.w(TAG, "First boot: saved zero-filled references.sqlite3 as references.sqlite3.zero");
             } catch (IOException | SecurityException | UnsupportedOperationException e) {
                 Log.w(TAG, "Cannot check the first boot's container database", e);
