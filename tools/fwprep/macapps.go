@@ -85,10 +85,11 @@ func unpackMacApps(home, name string) error {
 	}
 	for _, part := range []string{"Users", "darwin", "Downloads"} {
 		next, err := unix.Openat(dir, part, dirFlags, 0)
-		unix.Close(dir)
 		if err != nil {
+			unix.Close(dir)
 			return err
 		}
+		unix.Close(dir)
 		dir = next
 	}
 	defer unix.Close(dir)
