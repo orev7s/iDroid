@@ -111,8 +111,9 @@ scripts/triage-log.sh --compare before.log after.log
 ```
 
 Both options print JSON (version 1), require Python 3 and operate offline without
-modifying either log. `--json` lists each matched event’s `kind` and one-based
-`line` in file order. Unknown lines are not events, but still count toward the line
+modifying either log. They use the same event selectors as the text tables, but
+normalize LF and CRLF identically and do not use the legacy totals or row limits.
+`--json` lists each matched event’s `kind` and one-based `line` in file order. Unknown lines are not events, but still count toward the line
 number. A single line can match multiple kinds. Raw diagnostic messages are not
 included. A parsed guest crash can include its program path, PC, and LR; check paths
 before sharing a report.

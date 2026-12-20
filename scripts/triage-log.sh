@@ -26,7 +26,7 @@ case "${1-}" in
 esac
 set -e
 L="${1:?usage: scripts/triage-log.sh ikernel.log}"
-[ -f "$L" ] && [ -r "$L" ] || { echo "cannot read log: $L" >&2; exit 1; }
+[ -f "$L" ] && [ -r "$L" ] || { printf 'cannot read log: %s\n' "$L" >&2; exit 1; }
 export LC_ALL=C
 section() { printf '\n== %s\n' "$1"; }
 count() { sort | uniq -c | sort -rn | head -n "${1:-30}"; }

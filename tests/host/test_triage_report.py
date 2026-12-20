@@ -99,19 +99,14 @@ class ReportTest(unittest.TestCase):
             result = json.loads(subprocess.check_output([CLI, "--compare", path, path]))
             self.assertEqual(result["kinds"], [])
 
-    def test_missing_comparison_is_not_an_empty_log(self):
+    def test_missing_log_names_are_printed_literally(self):
         with tempfile.TemporaryDirectory() as dirname:
             missing = Path(dirname) / r"missing\c-tail"
-            result = subprocess.run([CLI, "--compare", FIXTURES / "sample.txt", missing],
-                                    capture_output=True)
-            self.assertEqual(result.stderr, f"cannot read log: {missing}\n".encode())
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(result.stdout, b"")
-
-    def test_missing_input_not_a_successful_empty_report(self):
-        with tempfile.TemporaryDirectory() as dirname:
-            result = subprocess.run([CLI, "--json", Path(dirname)/"missing"],
-                                    capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(result.stdout, b"")
-        self.assertIn(b"cannot read log", result.stderr)
+            sample = FIXTURES / "sample.txt"
+            for args in [(missing,), ("--json", missing),
+                         ("--compare", missing, sample), ("--compare", sample, missing)]:
+                with self.subTest(args=args):
+                    result = subprocess.run([CLI, *args], capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, b"")
+                    self.assertEqual(result.stderr, f"cannot read log: {missing}\n".encode())
