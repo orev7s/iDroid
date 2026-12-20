@@ -120,9 +120,9 @@ if [ "$mode" != text ]; then
   selectors=$(printf 's/\r$//\n'; rules)
   if [ "$mode" = compare ]; then
     [ -f "$2" ] && [ -r "$2" ] || { echo "cannot read log: $2" >&2; exit 1; }
-    python3 -B "$(dirname "$0")/triage_report.py" "$selectors" "$L" "$2"
+    python3 -B "$(dirname "$0")/triage_report.py" "$selectors" "$1" "$2"
   else
-    python3 -B "$(dirname "$0")/triage_report.py" "$selectors" "$L"
+    python3 -B "$(dirname "$0")/triage_report.py" "$selectors" "$1"
   fi
   exit
 fi
