@@ -481,6 +481,7 @@ def clear(out):
 def check_release_cache(flag, value, out):
     """Reject paths that the build cannot keep when it replaces the output tree."""
     path = Path(value).absolute()
+    out_exists = out.exists()
     # Check each entry before following it: even a link to an outside file is removed
     # if the link itself is inside out. Linux follows at most 40 links in a path lookup.
     for _ in range(41):
@@ -488,9 +489,13 @@ def check_release_cache(flag, value, out):
         parts = path.parts
         for i, part in enumerate(parts[1:], start=2):
             entry = entry.parent if part == ".." else entry / part
-            if out in entry.parents or (entry == out and i == len(parts)):
+            is_link = entry.is_symlink()
+            # A different spelling may name out on a case-insensitive volume.
+            # Entering out is safe only when the very next component leaves it.
+            at_out = entry == out or (out_exists and not is_link and entry.is_dir() and entry.samefile(out))
+            if out in entry.parents or (at_out and (i == len(parts) or parts[i] != "..")):
                 fail(f"{flag} {value} must be outside --out {out}")
-            if entry.is_symlink():
+            if is_link:
                 path = entry.parent / entry.readlink() / Path(*parts[i:])
                 break
         else:

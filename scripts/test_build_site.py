@@ -116,6 +116,34 @@ class Output(unittest.TestCase):
                     self.assertEqual(outside.read_text(), original)
                     self.assertEqual(old_page.read_text(), "published page")
 
+    def test_release_cache_uses_the_filesystems_case_rules(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            out, other = root / "public", root / "PUBLIC"
+            site.clear(out)
+            other.mkdir(exist_ok=True)
+            same_output = other.samefile(out)
+            source = root / "input.json"
+            source.write_text(self.RELEASE_CACHE)
+            cache = other / "releases.json"
+            old_page = out / "index.html"
+            for flag in ("--releases", "--save-releases"):
+                with self.subTest(flag=flag):
+                    cache.write_text(self.RELEASE_CACHE + "\n")
+                    old_page.write_text("published page")
+                    args = [] if flag == "--releases" else ["--releases", str(source)]
+                    run = subprocess.run([sys.executable, site.__file__, "--out", str(out),
+                                          *args, flag, str(cache)], capture_output=True, text=True)
+                    if same_output:
+                        self.assertNotEqual(run.returncode, 0)
+                        self.assertIn(f"{flag} {cache} must be outside --out", run.stderr)
+                        self.assertEqual(cache.read_text(), self.RELEASE_CACHE + "\n")
+                        self.assertEqual(old_page.read_text(), "published page")
+                    else:
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(json.loads(cache.read_text()), json.loads(self.RELEASE_CACHE))
+                        self.assertTrue((out / "releases/1/index.html").is_file())
+
     def test_reads_and_saves_release_caches_outside_the_output(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
