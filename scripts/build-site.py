@@ -31,7 +31,7 @@ checking that every address a page links to on the site is there.
 .build-site there): it is cleared and filled again, and any other is refused.
 
 GH_TOKEN or GITHUB_TOKEN, where set, is sent to GitHub's API. --releases reads the releases from
-a file --save-releases wrote, to build again without asking GitHub.
+a file --save-releases wrote, to build again without asking GitHub. Keep these files outside --out.
 """
 
 import argparse
@@ -478,6 +478,26 @@ def clear(out):
     (out / MARK).write_text("Made by scripts/build-site.py, which clears this directory to build again.\n")
 
 
+def check_release_cache(flag, value, out):
+    """Reject paths that the build cannot keep when it replaces the output tree."""
+    path = Path(value).absolute()
+    # Check each entry before following it: even a link to an outside file is removed
+    # if the link itself is inside out. Linux follows at most 40 links in a path lookup.
+    for _ in range(41):
+        entry = Path(path.anchor).resolve()
+        parts = path.parts
+        for i, part in enumerate(parts[1:], start=2):
+            entry = entry.parent if part == ".." else entry / part
+            if out in entry.parents or (entry == out and i == len(parts)):
+                fail(f"{flag} {value} must be outside --out {out}")
+            if entry.is_symlink():
+                path = entry.parent / entry.readlink() / Path(*parts[i:])
+                break
+        else:
+            return
+    fail(f"{flag} {value}: too many symbolic links")
+
+
 def main():
     ap = argparse.ArgumentParser(description="Makes idroid.run from site/.")
     ap.add_argument("--out", default=str(ROOT / "build" / "site"))
@@ -485,6 +505,10 @@ def main():
     ap.add_argument("--save-releases", help="write GitHub's releases to this file")
     args = ap.parse_args()
     out = output(args.out)
+
+    for flag, value in (("--releases", args.releases), ("--save-releases", args.save_releases)):
+        if value:
+            check_release_cache(flag, value, out)
 
     raw = json.loads(Path(args.releases).read_text()) if args.releases else fetch_releases()
     if args.save_releases:

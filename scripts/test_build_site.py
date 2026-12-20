@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -71,6 +72,64 @@ class Output(unittest.TestCase):
             (out / "old.html").write_text("old")
             site.clear(site.output(str(out)))
             self.assertFalse((out / "old.html").exists())
+
+    RELEASE_CACHE = json.dumps([{
+        "tag_name": "v1", "published_at": "2026-12-17T10:00:00Z",
+        "html_url": "https://github.com/tiann/iDroid/releases/tag/v1",
+        "assets": [{"name": "iDroid.apk", "size": 100, "browser_download_url":
+                    "https://github.com/tiann/iDroid/releases/download/v1/iDroid.apk",
+                    "digest": "sha256:" + "a" * 64}],
+    }])
+
+    def test_refuses_release_caches_in_the_output_before_clearing_it(self):
+        cases = ("public/releases.json", "alias.json", "public/alias.json",
+                 "public/linked-dir/releases.json", "public-alias/linked-dir/releases.json",
+                 "chain-alias/releases.json")
+        if sys.platform.startswith("linux"):
+            cases += ("/public/releases.json",)  # a double leading slash names the same path
+        for flag in ("--releases", "--save-releases"):
+            for case in cases:
+                with self.subTest(flag=flag, case=case), tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    out = root / "public"
+                    site.clear(out)
+                    old_page = out / "index.html"
+                    old_page.write_text("published page")
+                    outside = root / "releases.json"
+                    original = self.RELEASE_CACHE + "\n"
+                    outside.write_text(original)
+                    cache = out / "releases.json"
+                    cache.write_text(original)
+                    (root / "alias.json").symlink_to(cache)
+                    (out / "alias.json").symlink_to(outside)
+                    linked = out / "linked-dir"
+                    linked.symlink_to(root, target_is_directory=True)
+                    (root / "public-alias").symlink_to(out, target_is_directory=True)
+                    (root / "chain-alias").symlink_to(linked, target_is_directory=True)
+                    path = Path("/" + str(root / case[1:])) if case.startswith("/") else root / case
+                    args = [] if flag == "--releases" else ["--releases", str(outside)]
+                    run = subprocess.run([sys.executable, site.__file__, "--out", str(out),
+                                          *args, flag, str(path)], capture_output=True, text=True)
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn(f"{flag} {path} must be outside --out", run.stderr)
+                    self.assertEqual(path.read_text(), original)
+                    self.assertEqual(outside.read_text(), original)
+                    self.assertEqual(old_page.read_text(), "published page")
+
+    def test_reads_and_saves_release_caches_outside_the_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            out = root / "public"
+            site.clear(out)
+            outside = root / "releases.json"
+            outside.write_text(self.RELEASE_CACHE)
+            outside_link = root / "external.json"
+            outside_link.symlink_to(outside)
+            saved = root / "saved.json"
+            subprocess.run([sys.executable, site.__file__, "--out", str(out), "--releases", str(outside_link),
+                            "--save-releases", str(out / ".." / saved.name)], check=True, capture_output=True)
+            self.assertEqual(json.loads(saved.read_text()), json.loads(self.RELEASE_CACHE))
+            self.assertTrue((out / "releases/1/index.html").is_file())
 
     def test_refuses_the_sources(self):
         with self.assertRaises(SystemExit):
