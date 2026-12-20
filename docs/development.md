@@ -99,37 +99,6 @@ IDROID_TARGET=local scripts/test-guest.sh
 - **Run a different guest binary instead of `launchd` in the app:** put the guest executable
   path in `files/ikernel.run`.
 
-### Comparing saved boot logs
-
-On a computer, `scripts/triage-log.sh ikernel.log` prints a summary grouped by
-frequency. To find an event in the original file, or see what changed between
-two runs (including events below the summary’s row limits), use:
-
-```sh
-scripts/triage-log.sh --json ikernel.log
-scripts/triage-log.sh --compare before.log after.log
-```
-
-Both options print JSON (version 1), require Python 3 and operate offline without
-modifying either log. They use the same event selectors as the text tables, but
-normalize LF and CRLF identically and do not use the legacy totals or row limits.
-`--json` lists each matched event’s `kind` and one-based `line` in file order. Unknown lines are not events, but still count toward the line
-number. A single line can match multiple kinds. Raw diagnostic messages are not
-included. A parsed guest crash can include its program path, PC, and LR; check paths
-before sharing a report.
-
-`--compare` gives each observed kind’s count and first line in each file, and
-the signed difference (`after − before`). It also groups guest crashes by the
-literal program path, PC and LR recorded in the logs, not by PID. A missing
-address or unreadable program name counts under `guest_crashes_without_full_signature`,
-not as address zero; a missing side has count zero and a null first line.
-For example, a crash seen once at line 61 only in the second log has delta
-`1`, even if both text summaries showed the same top 30 entries.
-
-Counts describe the files, not rates. Matching addresses across builds do not
-establish a shared cause, and a reported reboot request does not prove a reboot
-completed.
-
 ### Checking Mac app registration
 
 Build [mac-app-probe](../spikes/mac-app-probe.m) with the command at the top of the file.
