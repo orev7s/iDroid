@@ -117,7 +117,7 @@ jobs:
                 android=true ;;
               tests/host/test_*.py)
                 host_py=true ;;
-              scripts/triage-log.sh|scripts/triage_report.py|tests/host/fixtures/triage/*)
+              scripts/triage-log.sh|scripts/triage_report.py|scripts/triage_compare.py|tests/host/fixtures/triage/*)
                 host=true; host_py=true ;;
               tests/host/*|scripts/test-host.sh|gpu/host/*)
                 host=true ;;

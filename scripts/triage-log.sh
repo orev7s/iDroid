@@ -12,7 +12,16 @@
 # (jetsam), and the links that did not come up.
 mode=text
 case "${1-}" in
-  --json) if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then mode=json; shift; fi ;;
+  --json|--compare)
+    # Keep a one-argument invocation with an existing, flag-shaped filename.
+    if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+      mode=${1#--}
+      shift
+      case "$mode:$#" in
+        json:1|compare:2) ;;
+        *) printf 'usage: %s --json LOG | --compare BEFORE AFTER\n' "$0" >&2; exit 1 ;;
+      esac
+    fi ;;
   --) if [ "$#" -gt 1 ]; then shift; fi ;;
 esac
 set -e
@@ -105,14 +114,17 @@ rules() {
   rule link '^ikernel: (panel|audio|volume|torch|battery|wifi) link: ' "$strip" 10
 }
 
-if [ "$mode" = json ]; then
-  [ "$#" = 1 ] || { echo "usage: scripts/triage-log.sh --json ikernel.log" >&2; exit 1; }
+if [ "$mode" != text ]; then
   # Android and desktop exports may differ only by a CR before each LF.
   # Normalize that terminator, not embedded carriage returns or Unicode text.
   selectors=$(printf 's/\r$//\n'; rules)
-  python3 "$(dirname "$0")/triage_report.py" "$L" "$selectors"
+  if [ "$mode" = compare ]; then
+    [ -f "$2" ] && [ -r "$2" ] || { echo "cannot read log: $2" >&2; exit 1; }
+    python3 -B "$(dirname "$0")/triage_report.py" "$selectors" "$L" "$2"
+  else
+    python3 -B "$(dirname "$0")/triage_report.py" "$selectors" "$L"
+  fi
   exit
-
 fi
 
 rules

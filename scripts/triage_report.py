@@ -54,6 +54,14 @@ def write_report(records, out):
 
 if __name__ == "__main__":
     try:
-        write_report(events(sys.argv[1], sys.argv[2]), sys.stdout)
+        selectors, *paths = sys.argv[1:]
+        before = events(paths[0], selectors)
+        if len(paths) == 1:
+            write_report(before, sys.stdout)
+        else:
+            from triage_compare import compare_events
+
+            comparison = compare_events(before, events(paths[1], selectors))
+            print(json.dumps(comparison, separators=(",", ":")))
     except (OSError, ValueError) as exc:
         sys.exit(f"triage-log: {exc}")

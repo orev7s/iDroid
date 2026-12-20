@@ -71,6 +71,33 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(events, [{"line": 1, "kind": "cpu_display"},
                                   {"line": 1, "kind": "display_swaps"}])
 
+    def test_comparison_reveals_crash_below_text_tables_cutoff(self):
+        def crash(name):
+            return f"ikernel: guest fault ({name} pid 12): signal 11 code 1 pc 0 lr 0\n"
+
+        with tempfile.TemporaryDirectory() as dirname:
+            before, after = (Path(dirname)/name for name in ("before", "after"))
+            common = "".join(crash(f"/common{i:02d}") * 2 for i in range(30))
+            before.write_text(common + crash("/old"))
+            after.write_text(common + crash("/new"))
+            self.assertEqual(subprocess.check_output([CLI, before]),
+                             subprocess.check_output([CLI, after]))
+            result = json.loads(subprocess.check_output([CLI, "--compare", before, after]))
+            changed = {row["program"]: row for row in result["guest_crash_signatures"]
+                       if row["delta"]}
+            self.assertEqual(set(changed), {"/old", "/new"})
+            self.assertEqual(changed["/old"]["delta"], -1)
+            self.assertEqual(changed["/old"]["before"], {"count": 1, "first_line": 61})
+            self.assertEqual(changed["/new"]["delta"], 1)
+            self.assertEqual(changed["/new"]["after"], {"count": 1, "first_line": 61})
+
+    def test_missing_comparison_is_not_an_empty_log(self):
+        with tempfile.TemporaryDirectory() as dirname:
+            result = subprocess.run([CLI, "--compare", FIXTURES / "sample.txt",
+                                     Path(dirname)/"missing"], capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+
     def test_missing_input_not_a_successful_empty_report(self):
         with tempfile.TemporaryDirectory() as dirname:
             result = subprocess.run([CLI, "--json", Path(dirname)/"missing"],
