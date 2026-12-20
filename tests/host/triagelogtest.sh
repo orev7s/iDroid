@@ -18,6 +18,7 @@ ikernel: guest fault (/x/Foo pid 12): signal 11 code 1 pc 0x1234 lr 0x1000 sp 0x
 ikernel: guest fault (/x/NullJump pid 13): signal 11 code 1 pc 0 lr 0x1000 sp 0x2000 fault 0
   libsystem_c.dylib's message: abort() called
   libsystem_c.dylib's message: helper ended without notice: host signal 9
+  libsystem_c.dylib's message: ikernel: pid 54 (/usr/libexec/helper, host 122) ended by pid 31 (gone): signal 9
 ikernel: abort_with_payload (pid 3 /x/bar) namespace 2 code 0x1: helper ended without notice: host signal 15
 ikernel: pid 9 (/x/baz, host 99) ended without notice: host signal 9
 ikernel: pid 52 (/System/Library/ExtensionKit/Extensions/Poster.appex/Poster, host 120) ended by pid 30 (runningboardd): signal 9

@@ -32,9 +32,10 @@ grep -aE "^  [A-Za-z0-9_.+-]+'s message: " "$L" | sed -E 's/^  //' | count 20
 host_exit='^ikernel: pid [0-9]+ \((.*), host [0-9]+\) ended without notice: '
 host_sigkill="${host_exit}(host signal 9)$"
 host_signal="${host_exit}(host signal [0-9]+)$"
+guest_signal='^ikernel: pid [0-9]+ \((.*), host [0-9]+\) ended by pid [0-9]+ \((.*)\): (signal [0-9]+)$'
 
 section "ended by a guest's signal (program, sender)"
-sed -nE 's/^ikernel: pid [0-9]+ \((.*), host [0-9]+\) ended by pid [0-9]+ \((.*)\): (signal [0-9]+)$/\1  by \2  \3/p' "$L" | count
+sed -nE "s/$guest_signal/\1  by \2  \3/p" "$L" | count
 
 section "host signal 9 (sender unknown)"
 sed -nE "s/$host_sigkill/\1  \2/p" "$L" | count
@@ -80,7 +81,7 @@ printf 'crashes %s  aborts %s  host SIGKILL reports %s  ended by a guest %s  rep
   "$(grep -acE '^ikernel: guest .* pid [0-9]+\): signal .* pc ' "$L" || true)" \
   "$(grep -acE '^ikernel: abort_with_payload' "$L" || true)" \
   "$(grep -acE "$host_sigkill" "$L" || true)" \
-  "$(grep -acE '\) ended by pid [0-9]+ \(.*\): signal [0-9]+$' "$L" || true)" \
+  "$(grep -acE "$guest_signal" "$L" || true)" \
   "$(grep -acE '^ikernel: os_fault_with_payload' "$L" || true)"
 printf 'CPU-only window server %s  jetsam %s  reboots %s\n' \
   "$(grep -acE '^ikernel: .*the window server stays on the CPU$' "$L" || true)" \
