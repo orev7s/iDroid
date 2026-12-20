@@ -40,19 +40,19 @@ heading() { if [ "$mode" = text ]; then section "$1"; fi; }
 selection() {
   printf '\\~%s~ {\n' "$2"
   if [ -n "${5:-}" ]; then printf '\\~%s~! {\n' "$5"; fi
-  if [ "$mode" = text ]; then
-    if [ -n "$3" ]; then printf '%s\n' "$3"; fi
-    printf 'p\n'
-  else
-    printf '=\nh\ns/^/%s /\np\ng\n' "$1"
-  fi
+  printf '=\nh\ns/^/%s /\np\ng\n' "$1"
   if [ -n "${5:-}" ]; then printf '}\n'; fi
   printf '}\n'
 }
 
 rule() {
   if [ "$mode" = text ]; then
-    sed -nE "$(selection "$@")" <"$L" | count "${4:-30}"
+    # Filter before running substitutions: most lines in a normal log do not match.
+    if [ -n "${5:-}" ]; then
+      grep -aE "$2" <"$L" | grep -avE "$5"
+    else
+      grep -aE "$2" <"$L"
+    fi | sed -E "$3" | count "${4:-30}"
   else
     selection "$@"
   fi
