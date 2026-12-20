@@ -13,37 +13,7 @@ fail=0
 ok() { printf 'ok   %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fail=1; }
 
-cat >"$tmp/sample.log" <<'SAMPLE'
-ikernel: guest fault (/x/Foo pid 12): signal 11 code 1 pc 0x1234 lr 0x1000 sp 0x2000 fault 0x0
-ikernel: guest fault (/x/NullJump pid 13): signal 11 code 1 pc 0 lr 0x1000 sp 0x2000 fault 0
-  libsystem_c.dylib's message: abort() called
-  libsystem_c.dylib's message: helper ended without notice: host signal 9
-ikernel: abort_with_payload (pid 3 /x/bar) namespace 2 code 0x1: helper ended without notice: host signal 15
-ikernel: pid 9 (/x/baz, host 99) ended without notice: host signal 9
-ikernel: pid 52 (/System/Library/ExtensionKit/Extensions/Poster.appex/Poster, host 120) ended by pid 30 (runningboardd): signal 9
-ikernel: pid 53 (/usr/libexec/helper, host 121) ended by pid 31 (gone): signal 9
-ikernel: pid 10 (/x/other, host 100) ended without notice: host signal 15
-ikernel: pid 441 (/Applications/Fixture.app/Fixture, host 1500) ended without notice: exit status 78
-ikernel: backboardd: the window server stays on the CPU
-ikernel: --gpu /data/x: no host there
-ikernel: --gpu /data/y: the host gave no device
-ikernel: --gpu /data/z: not a socket
-ikernel: the GPU's host at /data/g is gone
-ikernel: no thread for the display's swaps
-ikernel: IOSurface 3: no surface RAM here for its 4096 bytes at 0x0
-ikernel: jetsam: pid 44 (Foo) shed at memory level 2
-ikernel: jetsam: pid 45 (Bar) shed at memory level 1
-ikernel: reboot(0x1)
-ikernel: reboot(0x8) from pid 42: refused
-ikernel: reboot(0) from pid 1: restart
-ikernel: reboot(0x8) from pid 1: shut down
-ikernel: cannot load /usr/lib/foo: errno 2
-ikernel: no IOKit registry at /x
-ikernel: fatal: something broke
-ikernel: panel link: gone
-ikernel: wifi link: no initial reading
-ikernel: os_fault_with_payload (pid 7): fault 1
-SAMPLE
+fixtures=tests/host/fixtures/triage
 : >"$tmp/empty.log"
 printf 'ikernel: --gpu /data/x: no host there\n' >"$tmp/gpu-only.log"
 
@@ -52,10 +22,17 @@ section_lines() {
   awk -v h="== $1" '$0 == h { on = 1; next } on && /^== / { on = 0 } on && NF { n++ } END { print n + 0 }' "$2"
 }
 
-if "$TRIAGE" "$tmp/sample.log" >"$tmp/sample.out" 2>&1; then
+if "$TRIAGE" "$fixtures/sample.txt" >"$tmp/sample.out" 2>&1; then
   ok "sample log: exits 0"
 else
   bad "sample log: should exit 0"
+fi
+# BSD and GNU uniq -c differ in the padding before the count.
+sed -E 's/^ +([0-9]+ )/\1/' "$tmp/sample.out" >"$tmp/sample.normalized"
+if diff -u "$fixtures/sample-report.txt" "$tmp/sample.normalized"; then
+  ok "sample log: complete legacy text report"
+else
+  bad "sample log: changed text report"
 fi
 for s in "display and GPU (empty or frozen screen, no crash)" "memory pressure (jetsam) and reboots" "firmware and links that did not come up"; do
   grep -qF "== $s" "$tmp/sample.out" && ok "sample log: section '$s'" || bad "sample log: no section '$s'"
