@@ -91,10 +91,20 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(changed["/new"]["delta"], 1)
             self.assertEqual(changed["/new"]["after"], {"count": 1, "first_line": 61})
 
+    def test_both_inputs_normalize_only_one_terminal_carriage_return(self):
+        # An embedded CR before CRLF is data; it is not a second terminator.
+        with tempfile.TemporaryDirectory() as dirname:
+            path = Path(dirname) / "same"
+            path.write_bytes(b"ikernel: reboot(0x1)\r\r\n")
+            result = json.loads(subprocess.check_output([CLI, "--compare", path, path]))
+            self.assertEqual(result["kinds"], [])
+
     def test_missing_comparison_is_not_an_empty_log(self):
         with tempfile.TemporaryDirectory() as dirname:
-            result = subprocess.run([CLI, "--compare", FIXTURES / "sample.txt",
-                                     Path(dirname)/"missing"], capture_output=True)
+            missing = Path(dirname) / r"missing\c-tail"
+            result = subprocess.run([CLI, "--compare", FIXTURES / "sample.txt", missing],
+                                    capture_output=True)
+            self.assertEqual(result.stderr, f"cannot read log: {missing}\n".encode())
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(result.stdout, b"")
 

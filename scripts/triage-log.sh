@@ -119,7 +119,7 @@ if [ "$mode" != text ]; then
   # Normalize that terminator, not embedded carriage returns or Unicode text.
   selectors=$(printf 's/\r$//\n'; rules)
   if [ "$mode" = compare ]; then
-    [ -f "$2" ] && [ -r "$2" ] || { echo "cannot read log: $2" >&2; exit 1; }
+    [ -f "$2" ] && [ -r "$2" ] || { printf 'cannot read log: %s\n' "$2" >&2; exit 1; }
     python3 -B "$(dirname "$0")/triage_report.py" "$selectors" "$1" "$2"
   else
     python3 -B "$(dirname "$0")/triage_report.py" "$selectors" "$1"
