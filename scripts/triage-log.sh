@@ -14,6 +14,17 @@ set -e
 L="${1:?usage: scripts/triage-log.sh ikernel.log}"
 [ -f "$L" ] && [ -r "$L" ] || { echo "cannot read log: $L" >&2; exit 1; }
 export LC_ALL=C
+# Logs copied through Windows tools may have CRLF endings. Strip only a CR
+# at the end of a line, so exact event matches and grouped counts agree with
+# the same LF log. Leave ordinary logs and the input file untouched.
+cr=$(printf '\r')
+if grep -aq "${cr}$" < "$L"; then
+  normalized=$(mktemp)
+  trap 'rm -f "$normalized"' EXIT
+  trap 'exit 1' HUP INT TERM
+  sed "s/${cr}$//" < "$L" > "$normalized"
+  L=$normalized
+fi
 section() { printf '\n== %s\n' "$1"; }
 count() { sort | uniq -c | sort -rn | head -n "${1:-30}"; }
 

@@ -57,6 +57,16 @@ if "$TRIAGE" "$tmp/sample.log" >"$tmp/sample.out" 2>&1; then
 else
   bad "sample log: should exit 0"
 fi
+# Line endings must not change counts, descriptions or grouping.
+for format in crlf mixed; do
+  awk -v format="$format" '{ printf "%s%s\n", $0, (format == "crlf" || NR % 2 ? "\r" : "") }' \
+    "$tmp/sample.log" > "$tmp/$format.log"
+  if "$TRIAGE" "$tmp/$format.log" > "$tmp/$format.out" && cmp -s "$tmp/sample.out" "$tmp/$format.out"; then
+    ok "$format log: same report as LF"
+  else
+    bad "$format log: report differs from LF"
+  fi
+done
 for s in "display and GPU (empty or frozen screen, no crash)" "memory pressure (jetsam) and reboots" "firmware and links that did not come up"; do
   grep -qF "== $s" "$tmp/sample.out" && ok "sample log: section '$s'" || bad "sample log: no section '$s'"
 done
