@@ -4,7 +4,24 @@ package dev.idroid.panel;
 /** The phone's logical size and the pixels drawn per point, fixed for one boot. */
 final class PhoneDisplay {
     static final String PREFS = "phone-display", WIDTH = "points", SCALE = "scale";
-    static final String PIXEL_PERFECT = "pixel-perfect";
+    static final String PIXEL_PERFECT = "pixel-perfect", POSITION = "pixel-position";
+
+    // Physical corners in view coordinates, independent of the Android locale or guest rotation.
+    enum Position {
+        CENTER(.5f, .5f), BOTTOM_LEFT(0, 1), BOTTOM_RIGHT(1, 1), TOP_LEFT(0, 0), TOP_RIGHT(1, 0);
+
+        private final float x, y;
+        Position(float x, float y) { this.x = x; this.y = y; }
+
+        float left(int width, float frameWidth) { return (width - frameWidth) * x; }
+        float top(int height, float frameHeight) { return (height - frameHeight) * y; }
+
+        static Position saved(String value) {
+            for (Position position : values()) if (position.name().equals(value)) return position;
+            return CENTER;
+        }
+    }
+
     static final int AUTO = -1;
     // 360 pt at 3x is 1080 pixels wide: on the many 1080 x 2340 (19.5:9) phones, such as the
     // Galaxy A56, the tall-screen height below makes it exactly the panel's resolution, so iOS

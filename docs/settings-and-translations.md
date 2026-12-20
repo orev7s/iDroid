@@ -47,6 +47,11 @@ to override the guest's language and region, at the next boot. `Locales.apply` a
 the simple keyboards it names by language and region; Japanese and Chinese input methods
 stay configured in iOS Settings.
 
+On iPhone, **Display and graphics → Pixel-perfect display** keeps a fitting guest frame at
+native size. **Pixel-perfect position** then offers the center (default) or any screen
+corner for one-handed use. This applies without restarting iOS. Frames too large for the
+window are still scaled down and centered.
+
 The refresh rate row uses the shared [Ui](../app/src/dev/idroid/panel/Ui.java) helper.
 
 ```java

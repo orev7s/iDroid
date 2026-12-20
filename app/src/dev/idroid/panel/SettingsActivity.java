@@ -722,7 +722,11 @@ public final class SettingsActivity extends Activity {
     /** Localized row summaries are searchable even when their translations add no English keywords. */
     private int searchSummaryRes(int titleRes) {
         int summaryRes = 0;
-        if (titleRes == R.string.phone_pixel_perfect) summaryRes = R.string.phone_pixel_perfect_detail;
+        if (titleRes == R.string.phone_pixel_perfect) {
+            String saved = getSharedPreferences(PhoneDisplay.PREFS, MODE_PRIVATE).getString(PhoneDisplay.POSITION, null);
+            summaryRes = PhoneDisplay.Position.saved(saved) == PhoneDisplay.Position.CENTER
+                    ? R.string.phone_pixel_perfect_detail : R.string.phone_pixel_corner_detail;
+        }
         else if (titleRes == R.string.settings_dynamic_island) summaryRes = R.string.settings_dynamic_island_detail;
         else if (titleRes == R.string.safe_start) summaryRes = R.string.safe_detail;
         else if (titleRes == R.string.settings_delete_system) summaryRes = R.string.settings_delete_system_detail;
@@ -926,6 +930,9 @@ public final class SettingsActivity extends Activity {
             indexSetting(R.string.phone_pixel_perfect,
                     "pixel perfect alignment 像素 精确 对齐", Page.DISPLAY,
                     R.drawable.ic_ui_home_display, indigo);
+            if (getSharedPreferences(PhoneDisplay.PREFS, MODE_PRIVATE).getBoolean(PhoneDisplay.PIXEL_PERFECT, false))
+                indexSetting(R.string.phone_pixel_position, "pixel perfect position corner one-handed",
+                        Page.DISPLAY, R.drawable.ic_ui_home_display, indigo);
             indexSetting(R.string.settings_dynamic_island,
                     "dynamic island notch cutout live activity 灵动岛 刘海 遮挡 实时活动 "
                             + searchTranslations(R.string.settings_dynamic_island_off,
@@ -1403,10 +1410,24 @@ public final class SettingsActivity extends Activity {
                     v -> chooseDisplay(prefs, display, false));
             // The default is worth knowing only while these still are; a choice just made says what it takes.
             ui.footer(screen, hint != null ? hint : getString(R.string.display_next_boot));
-            ui.switchRow(group(null), getString(R.string.phone_pixel_perfect),
-                    getString(R.string.phone_pixel_perfect_detail),
-                    prefs.getBoolean(PhoneDisplay.PIXEL_PERFECT, false),
-                    (button, checked) -> prefs.edit().putBoolean(PhoneDisplay.PIXEL_PERFECT, checked).apply());
+            LinearLayout pixels = group(null);
+            boolean pixelPerfect = prefs.getBoolean(PhoneDisplay.PIXEL_PERFECT, false);
+            PhoneDisplay.Position position = PhoneDisplay.Position.saved(prefs.getString(PhoneDisplay.POSITION, null));
+            ui.switchRow(pixels, getString(R.string.phone_pixel_perfect),
+                    searchSummary(R.string.phone_pixel_perfect),
+                    pixelPerfect, (button, checked) -> {
+                        prefs.edit().putBoolean(PhoneDisplay.PIXEL_PERFECT, checked).apply();
+                        render();
+                    });
+            if (pixelPerfect) {
+                String label = getString(R.string.phone_pixel_position);
+                String[] choices = getResources().getStringArray(R.array.phone_pixel_positions);
+                row(pixels, label, choices[position.ordinal()], v ->
+                        ui.choose(label, choices, position.ordinal(), which -> {
+                            prefs.edit().putString(PhoneDisplay.POSITION, PhoneDisplay.Position.values()[which].name()).apply();
+                            render();
+                        }));
+            }
             android.content.SharedPreferences panelPrefs = getSharedPreferences("panel", MODE_PRIVATE);
             String islandLabel = getString(R.string.settings_dynamic_island);
             String[] islands = {getString(R.string.settings_dynamic_island_off),

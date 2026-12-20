@@ -91,6 +91,7 @@ public final class PhoneDisplayTest {
         // are the widths kernel/identity.cpp accepts and tests/host/identitytest.cpp checks.
         if (!java.util.Arrays.equals(PhoneDisplay.WIDTHS, new int[] {320, 346, 360, 390, 406, 460, 520}))
             throw new AssertionError("PhoneDisplay.WIDTHS changed: change kernel/identity.cpp too");
+        checkPositions();
         checkNativeRim();
         PhoneDisplay stock = new PhoneDisplay(390, 3);
         if (stock.effective(java.util.Collections.emptyList()) != null) throw new AssertionError();
@@ -129,6 +130,20 @@ public final class PhoneDisplayTest {
             }
             for (PhoneDisplay p : new PhoneDisplay[]{fast, full})
                 System.out.println(p.mode() + "@" + p.scale);
+        }
+    }
+
+    private static void checkPositions() {
+        if (PhoneDisplay.Position.saved(null) != PhoneDisplay.Position.CENTER
+                || PhoneDisplay.Position.saved("unknown") != PhoneDisplay.Position.CENTER)
+            throw new AssertionError("default position");
+        int[][] corners = {{330, 716}, {0, 1432}, {660, 1432}, {0, 0}, {660, 0}};
+        for (PhoneDisplay.Position p : PhoneDisplay.Position.values()) {
+            int[] expected = corners[p.ordinal()];
+            if (PhoneDisplay.Position.saved(p.name()) != p
+                    || p.left(1440, 780) != expected[0] || p.top(3120, 1688) != expected[1]
+                    || p.left(780, 780) != 0 || p.top(1688, 1688) != 0)
+                throw new AssertionError("native frame at " + p);
         }
     }
 

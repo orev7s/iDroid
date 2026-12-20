@@ -42,7 +42,7 @@ import java.util.Collections;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * The phone's front: the panel showing what iOS presents, fitted to this screen or centered
+ * The phone's front: the panel showing what iOS presents, fitted to this screen or placed
  * at its native size in pixel-perfect mode. Touches go to the digitizer; one
  * beside the panel, where the shapes differ, enters it at its edge, and a finger coming in
  * over the rim of this screen is at the panel's edge (how iOS tells edge swipes such as
@@ -95,10 +95,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     static final float WATCH_CORNER = 0.2f;
     private volatile float pixelScale;  // this screen's pixels for one of the panel's
     private final SharedPreferences phoneDisplayPrefs;
-    private volatile boolean pixelPerfect;
+    private volatile PhoneDisplay.Position pixelPosition;  // null: fit the window
     private boolean nativeSizeLayout;  // guarded by lock, with screen
     private final SharedPreferences.OnSharedPreferenceChangeListener phoneDisplayChanged = (prefs, key) -> {
-        if (key == null || PhoneDisplay.PIXEL_PERFECT.equals(key)) refreshPixelPerfect(prefs);
+        if (key == null || PhoneDisplay.PIXEL_PERFECT.equals(key) || PhoneDisplay.POSITION.equals(key))
+            refreshPixelPerfect(prefs);
     };
     /**
      * An iPad's panel is larger than a phone's screen shows well: two fingers make it larger
@@ -666,14 +667,15 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     }
 
     private void refreshPixelPerfect(SharedPreferences prefs) {
-        boolean enabled = prefs.getBoolean(PhoneDisplay.PIXEL_PERFECT, false);
-        if (enabled == pixelPerfect) return;
+        PhoneDisplay.Position position = prefs.getBoolean(PhoneDisplay.PIXEL_PERFECT, false)
+                ? PhoneDisplay.Position.saved(prefs.getString(PhoneDisplay.POSITION, null)) : null;
+        if (position == pixelPosition) return;
         cancelTouches();
-        pixelPerfect = enabled;
+        pixelPosition = position;
         syncRotation();
     }
 
-    /** The panel's rectangle, centered in the view. */
+    /** The panel's rectangle in view coordinates, shared by rendering and input. */
     private void layoutScreen(int width, int height) {
         int q = displayQuarterTurns(width, height);
         float aspect = defaultAspect;
@@ -714,7 +716,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             if (w >= 2 * panelWidth) w = (float) Math.floor(w / panelWidth) * panelWidth;
         }
         h = w / displayAspect;
-        boolean nativeSize = pixelPerfect && frameWidth > 0 && frameHeight > 0
+        PhoneDisplay.Position position = pixelPosition;
+        boolean nativeSize = position != null && frameWidth > 0 && frameHeight > 0
                 && frameWidth <= width && frameHeight <= height;
         if (nativeSize) {
             w = frameWidth;
@@ -725,7 +728,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             h = height;
         }
         laidOutSize = hostSize;  // 0 where the rectangle is not made for the host's pictures
-        float left = (width - w) / 2, top = (height - h) / 2;
+        if (!nativeSize) position = PhoneDisplay.Position.CENTER;
+        float left = position.left(width, w), top = position.top(height, h);
         int l, t, r, b;
         PanelLink target;
         synchronized (lock) {
