@@ -242,7 +242,7 @@ final class BluetoothDiscovery {
         Sighting(int rssi) { this.rssi = rssi; }
 
         void update(String name, Integer deviceClass) {
-            if (name != null && !name.trim().isEmpty()) this.name = name;
+            if (classicName(name) != null) this.name = name;
             if (deviceClass != null) this.deviceClass = deviceClass;
         }
     }
@@ -261,14 +261,19 @@ final class BluetoothDiscovery {
         return classic(address, deviceClass, name, 9);
     }
 
-    private static byte[] classic(byte[] address, int deviceClass, String name, int prefix) {
-        if (address == null || address.length != 6 || (deviceClass & 0xff000003) != 0
-                || name == null || name.length() > 248 || name.trim().isEmpty()) return null;
+    private static byte[] classicName(String name) {
+        if (name == null || name.length() > 248 || name.trim().isEmpty()) return null;
         for (int i = 0; i < name.length(); i++) {
             if (Character.isISOControl(name.charAt(i))) return null;
         }
         byte[] utf8 = name.getBytes(StandardCharsets.UTF_8);
-        if (utf8.length > 248) return null;
+        return utf8.length <= 248 ? utf8 : null;
+    }
+
+    private static byte[] classic(byte[] address, int deviceClass, String name, int prefix) {
+        if (address == null || address.length != 6 || (deviceClass & 0xff000003) != 0) return null;
+        byte[] utf8 = classicName(name);
+        if (utf8 == null) return null;
         byte[] packet = new byte[prefix + utf8.length];
         System.arraycopy(address, 0, packet, 0, 6);
         packet[6] = (byte) deviceClass;

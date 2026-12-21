@@ -19,6 +19,15 @@ public final class BluetoothDiscoveryTest {
         other.update("Speaker", null);
         check(other.deviceClass == 0x240418 && other.name.equals("Speaker"));
 
+        BluetoothDiscovery.Sighting retry = new BluetoothDiscovery.Sighting(-52);
+        retry.update("Bad\nname", null);
+        check(retry.name == null);  // A class-only update can still ask getName().
+        retry.update("Headset", 0x240418);
+        retry.update("Bad\tname", null);
+        retry.update(new String(new char[125]).replace('\0', 'é'), null);  // 250 UTF-8 bytes
+        check("Headset".equals(retry.name));
+        check(BluetoothDiscovery.accessory(new byte[6], retry.deviceClass, retry.rssi, retry.name) != null);
+
         BluetoothDiscovery taps = new BluetoothDiscovery();
         taps.input(100);
         BluetoothDiscovery.Request first = taps.request(120);
