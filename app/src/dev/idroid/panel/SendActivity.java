@@ -55,8 +55,16 @@ public final class SendActivity extends Activity {
             finish();
             return;
         }
-        File storage = IosFiles.localStorage(this);
+        Device device = Device.current(this);
+        BackupAccess.Writer writer = device == Device.PHONE ? BackupAccess.phone.write() : null;
+        if (device == Device.PHONE && writer == null) {
+            Toast.makeText(this, R.string.backup_busy, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        File storage = IosFiles.localStorage(this, device);
         if (storage == null) {
+            if (writer != null) writer.close();
             Toast.makeText(this, R.string.send_no_files_app, Toast.LENGTH_LONG).show();
             finish();
             return;
@@ -64,17 +72,19 @@ public final class SendActivity extends Activity {
         // Read while this activity lives: the permission to read the files is its.
         Handler main = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            File dir = new File(storage, getString(R.string.send_folder));
-            dir.mkdirs();
-            IosFiles.shared(dir);
-            int done = 0;
-            for (Uri u : files) if (copy(u, dir)) done++;
-            int n = done;
-            main.post(() -> {
-                Toast.makeText(this, getResources().getQuantityString(R.plurals.send_files_done, n, n, files.size()),
-                        Toast.LENGTH_LONG).show();
-                finish();
-            });
+            try (BackupAccess.Writer held = writer) {
+                File dir = new File(storage, getString(R.string.send_folder));
+                dir.mkdirs();
+                IosFiles.shared(dir);
+                int done = 0;
+                for (Uri u : files) if (copy(u, dir)) done++;
+                int n = done;
+                main.post(() -> {
+                    Toast.makeText(this, getResources().getQuantityString(R.plurals.send_files_done, n, n, files.size()),
+                            Toast.LENGTH_LONG).show();
+                    finish();
+                });
+            }
         }, "send").start();
     }
 

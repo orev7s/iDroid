@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package dev.idroid.panel;
+
+/** A provider opens on a binder thread but learns of close on the main thread.
+ * Count admissions instead of holding a thread-owned lock across a descriptor. */
+final class BackupAccess {
+    static final BackupAccess phone = new BackupAccess();
+    private boolean offline;
+    private int writers;
+
+    synchronized boolean beginBackup() {
+        if (offline || writers != 0) return false;
+        offline = true;
+        return true;
+    }
+
+    synchronized void endBackup() { offline = false; }
+
+    synchronized Writer write() {
+        if (offline) return null;
+        writers++;
+        return new Writer();
+    }
+
+    final class Writer implements AutoCloseable {
+        private boolean closed;
+
+        @Override public void close() {
+            synchronized (BackupAccess.this) {
+                if (!closed) writers--;
+                closed = true;
+            }
+        }
+    }
+}

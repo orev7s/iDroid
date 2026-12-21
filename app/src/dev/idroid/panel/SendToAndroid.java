@@ -73,6 +73,19 @@ final class SendToAndroid {
         instance.handler.post(instance.lookTask);
     }
 
+    // A restore can replace every inode without changing any path. Queue
+    // invalidation on the same thread as look(), before admitting new work.
+    static synchronized void dataExchanged() {
+        SendToAndroid sender = instance;
+        if (sender == null) return;
+        sender.handler.post(() -> {
+            sender.unwatch();
+            sender.sizes.clear();
+            sender.lastStorage = sender.sendDir = sender.downloadsDir = null;
+            sender.roots = null;
+        });
+    }
+
     private static String version(File f) {
         return f.length() + " " + f.lastModified();
     }
@@ -143,7 +156,9 @@ final class SendToAndroid {
 
     private void look() {
         try {
-            lookOnce();
+            try (BackupAccess.Writer writer = BackupAccess.phone.write()) {
+                if (writer != null) lookOnce();
+            }
         } catch (RuntimeException e) {
             Log.w(TAG, "send to Android: look failed", e);
         }

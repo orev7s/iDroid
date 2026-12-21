@@ -42,7 +42,8 @@ final class BackupJob {
     // Main thread, like the start of DownloadService.
     static boolean start(Context c, Action action, Uri uri, byte[] password) {
         if (busy() || DownloadService.running() || Installer.busy()
-                || Device.current(c) != Device.PHONE || !Device.PHONE.installed(c)) {
+                || Device.current(c) != Device.PHONE || !Device.PHONE.installed(c)
+                || !BackupAccess.phone.beginBackup()) {
             Arrays.fill(password, (byte) 0);
             return false;
         }
@@ -58,6 +59,7 @@ final class BackupJob {
                 outcome = job.failure;
             } finally {
                 Arrays.fill(password, (byte) 0);
+                BackupAccess.phone.endBackup();
                 job.result = job.cancelled ? Result.CANCELLED : outcome;
             }
         });
@@ -140,6 +142,7 @@ final class BackupJob {
     private Result exchange(Context c) throws IOException {
         Process p = worker(c, "exchange").start();
         if (waitFor(p) != 0) return Result.SAVED;
+        SendToAndroid.dataExchanged();
         IosFiles.rootsChanged(c);
         return Result.DONE;
     }

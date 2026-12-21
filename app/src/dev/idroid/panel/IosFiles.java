@@ -312,9 +312,28 @@ public final class IosFiles extends DocumentsProvider {
     @Override
     public ParcelFileDescriptor openDocument(String id, String mode, CancellationSignal signal)
             throws FileNotFoundException {
+        int access = ParcelFileDescriptor.parseMode(mode);
+        boolean write = (access & ParcelFileDescriptor.MODE_WRITE_ONLY) != 0;
+        BackupAccess.Writer writer = write ? admit(id) : null;
+        try {
+            return open(id, access, writer);
+        } catch (FileNotFoundException | RuntimeException e) {
+            if (writer != null) writer.close();
+            throw e;
+        }
+    }
+
+    private BackupAccess.Writer admit(String id) throws FileNotFoundException {
+        if (iosDevice(root(id)) != Device.PHONE) return null;
+        BackupAccess.Writer writer = BackupAccess.phone.write();
+        if (writer == null) throw new FileNotFoundException("iPhone backup in progress");
+        return writer;
+    }
+
+    private ParcelFileDescriptor open(String id, int access, BackupAccess.Writer writer)
+            throws FileNotFoundException {
         File f = file(id);
         if (f.isDirectory()) throw new FileNotFoundException(id + " is a folder");
-        int access = ParcelFileDescriptor.parseMode(mode);
         boolean mac = MAC_DOWNLOADS.equals(root(id));
         if (mac) {
             // Creation goes through createDocument. A stale grant must not create
@@ -341,10 +360,14 @@ public final class IosFiles extends DocumentsProvider {
                                     PLACEHOLDERS.remove(key);  // saved into: no longer only made
                             }
                         }
-                        if (!mac) shared(f);
-                        changed(parent(id));
+                        try {
+                            if (!mac) shared(f);
+                            changed(parent(id));
+                        } finally {
+                            if (writer != null) writer.close();
+                        }
                     });
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             if (key != null) {
                 synchronized (WRITERS) {
                     WRITERS.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null);
@@ -397,54 +420,60 @@ public final class IosFiles extends DocumentsProvider {
 
     @Override
     public String createDocument(String parentId, String mimeType, String displayName) throws FileNotFoundException {
-        File dir = file(parentId);
-        String name = displayName.replace('/', '_');
-        if (name.isEmpty() || name.equals(".") || name.equals("..")) name = "_";
-        File f = new File(dir, name);
-        for (int n = 2; f.exists(); n++) {  // as Twoyi's: "name (2)" beside one that exists
-            int dot = name.lastIndexOf('.');
-            String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
-            f = new File(dir, stem + " (" + n + ")" + ext);
-        }
-        String id = id(parentId, f.getName());
-        file(id);
-        // ikernel assigns files under /Users/darwin to the Mac user. Leave the
-        // permissions alone and skip SendToAndroid's iOS-only export bookkeeping.
-        boolean mac = MAC_DOWNLOADS.equals(root(id));
-        try {
-            boolean made = Document.MIME_TYPE_DIR.equals(mimeType) ? f.mkdir() : f.createNewFile();
-            if (!made) throw new IOException("not made");
-            String key = !mac && f.isFile() ? identity(f) : null;
-            if (key != null) {
-                synchronized (WRITERS) {
-                    PLACEHOLDERS.add(key);
-                }
+        try (BackupAccess.Writer writer = admit(parentId)) {
+            File dir = file(parentId);
+            String name = displayName.replace('/', '_');
+            if (name.isEmpty() || name.equals(".") || name.equals("..")) name = "_";
+            File f = new File(dir, name);
+            for (int n = 2; f.exists(); n++) {  // as Twoyi's: "name (2)" beside one that exists
+                int dot = name.lastIndexOf('.');
+                String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
+                f = new File(dir, stem + " (" + n + ")" + ext);
             }
-        } catch (IOException e) {
-            throw new FileNotFoundException("cannot make " + id + ": " + e.getMessage());
+            String id = id(parentId, f.getName());
+            file(id);
+            // ikernel assigns files under /Users/darwin to the Mac user. Leave the
+            // permissions alone and skip SendToAndroid's iOS-only export bookkeeping.
+            boolean mac = MAC_DOWNLOADS.equals(root(id));
+            try {
+                boolean made = Document.MIME_TYPE_DIR.equals(mimeType) ? f.mkdir() : f.createNewFile();
+                if (!made) throw new IOException("not made");
+                String key = !mac && f.isFile() ? identity(f) : null;
+                if (key != null) {
+                    synchronized (WRITERS) {
+                        PLACEHOLDERS.add(key);
+                    }
+                }
+            } catch (IOException e) {
+                throw new FileNotFoundException("cannot make " + id + ": " + e.getMessage());
+            }
+            if (!mac) shared(f);
+            changed(parentId);
+            return id;
         }
-        if (!mac) shared(f);
-        changed(parentId);
-        return id;
     }
 
     @Override
     public String renameDocument(String id, String displayName) throws FileNotFoundException {
-        if (IosFileTree.isRootId(id)) throw new FileNotFoundException("a root is not renamed");
-        File f = file(id);
-        String name = displayName.replace('/', '_');
-        String parentId = parent(id), to = id(parentId, name);
-        File t = file(to);
-        if (t.exists() || !f.renameTo(t)) throw new FileNotFoundException("cannot rename " + id + " to " + name);
-        changed(parentId);
-        return to;
+        try (BackupAccess.Writer writer = admit(id)) {
+            if (IosFileTree.isRootId(id)) throw new FileNotFoundException("a root is not renamed");
+            File f = file(id);
+            String name = displayName.replace('/', '_');
+            String parentId = parent(id), to = id(parentId, name);
+            File t = file(to);
+            if (t.exists() || !f.renameTo(t)) throw new FileNotFoundException("cannot rename " + id + " to " + name);
+            changed(parentId);
+            return to;
+        }
     }
 
     @Override
     public void deleteDocument(String id) throws FileNotFoundException {
-        if (IosFileTree.isRootId(id)) throw new FileNotFoundException("a root is not deleted");
-        if (!delete(file(id, true))) throw new FileNotFoundException("cannot delete " + id);
-        changed(parent(id));
+        try (BackupAccess.Writer writer = admit(id)) {
+            if (IosFileTree.isRootId(id)) throw new FileNotFoundException("a root is not deleted");
+            if (!delete(file(id, true))) throw new FileNotFoundException("cannot delete " + id);
+            changed(parent(id));
+        }
     }
 
     /** f and, for a folder, everything in it; a link is removed, never followed. */
