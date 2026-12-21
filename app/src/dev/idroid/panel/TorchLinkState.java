@@ -37,6 +37,12 @@ final class TorchLinkState {
     private boolean cameraOn;
     private long settledEpoch;         // advanced by a barrier on callbackHandler after ON succeeds
 
+    // The first flash found by the standalone probe can differ from the
+    // logical rear camera selected for wide zoom or usable YUV output.
+    static boolean routesToCamera(String standaloneId, String activeId, boolean rearFlash) {
+        return standaloneId != null && (standaloneId.equals(activeId) || rearFlash);
+    }
+
     static int levelToStrength(float level, int maxStrength) {
         if (maxStrength <= 1) return 1;
         float clamped = Math.max(0.0f, Math.min(1.0f, level));

@@ -100,12 +100,13 @@ final class TorchLink {
     }
 
     /** A camera is streaming. If it is the one with the LED, torch requests go to it until cameraClosed. */
-    static void cameraStreaming(String id, CameraTorch torch) {
+    static void cameraStreaming(String id, boolean rearFlash, CameraTorch torch) {
         TorchLink t;
         synchronized (TorchLink.class) {
             t = instance;
         }
-        if (t == null || !t.initialized || !id.equals(t.cameraId)) return;
+        if (t == null || !t.initialized ||
+                !TorchLinkState.routesToCamera(t.cameraId, id, rearFlash)) return;
         synchronized (t.lock) {
             t.cameraTorch = torch;
             t.state.setCamera(true);

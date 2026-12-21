@@ -328,6 +328,10 @@ public final class TorchLinkTest {
     }
 
     public static void main(String[] args) {
+        check(TorchLinkState.routesToCamera("0", "2", true), "alternate rear camera has a flash");
+        check(!TorchLinkState.routesToCamera("0", "2", false), "alternate camera without rear flash");
+        check(TorchLinkState.routesToCamera("1", "1", false), "preserve exact fallback camera match");
+        check(!TorchLinkState.routesToCamera(null, "2", true), "no hardware probe result");
         testOpenCameraTakesTheTorchsPlace();
         testDelayedOffBeforeBarrierAndOnAfter();
         testDelayedOffAfterBarrierAndOnAfter();

@@ -88,6 +88,7 @@ final class CameraLink implements Closeable {
     private static final int LIMIT = 5;
     private final Runnable retry = this::recover;
     private final TorchLink.CameraTorch torch = this::setTorch;
+    private boolean rearFlash;
     private boolean torchOn; // Camera handler only
     private final CameraManager.AvailabilityCallback availability = new CameraManager.AvailabilityCallback() {
         // Any camera: with no concurrent cameras, letting another one go frees ours too.
@@ -242,6 +243,8 @@ final class CameraLink implements Closeable {
                             return;
                         }
                         camera = device;
+                        rearFlash = !client.front && Boolean.TRUE.equals(
+                                info.get(CameraCharacteristics.FLASH_INFO_AVAILABLE));
                         cameraRotation = rotation;
                         zoomRatio = source.zoom;
                         copyRotation = softwareRotation;
@@ -578,7 +581,7 @@ final class CameraLink implements Closeable {
                           reader.getHeight() + " still " + still.getWidth() + "x" + still.getHeight() + " copy rotation " + copyRotation
                           + (zoomRatio == null ? "" : " zoom " + zoomRatio));
                     configured.setRepeatingRequest(preview, null, handler);
-                    TorchLink.cameraStreaming(camera.getId(), torch);
+                    TorchLink.cameraStreaming(camera.getId(), rearFlash, torch);
                 } catch (CameraAccessException | IllegalStateException e) { lose(); }
                 catch (IOException e) { disconnect(client.socket); }
             }
@@ -722,6 +725,7 @@ final class CameraLink implements Closeable {
     private void releaseCamera() {
         generation++;
         activeClient = null;
+        rearFlash = false;
         torchOn = false;
         TorchLink.cameraClosed(torch);
         if (session != null) { session.close(); session = null; }
