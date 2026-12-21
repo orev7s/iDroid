@@ -54,6 +54,8 @@ func main() {
 		err = cameraCmd(os.Args[2:])
 	case "registry":
 		err = registryCmd(os.Args[2:])
+	case "backup":
+		err = backupCmd(os.Args[2:])
 	case "data":
 		err = dataCmd(os.Args[2:])
 	case "decrypt":
@@ -87,6 +89,10 @@ func usage() {
        fwprep camera ROOT PROVIDER CAPABILITIES.json [-microphone]
        fwprep registry DEVICETREE OUT.bin
        fwprep registry -root DIR [DEVICETREE]
+       fwprep backup export -root DIR -archive NEW_FILE
+       fwprep backup verify -root DIR -archive FILE -max-bytes N
+       fwprep backup stage -root DIR -archive FILE -max-bytes N -parent DIR
+         (offline only, passphrase on stdin)
        fwprep data -root DIR -ikernel PATH [-lockscreen] [-island-fill yes|no|keep]
        fwprep job -root DIR [-packages] [-island-fill yes|no]
        fwprep locale -root DIR [-locale L] [-languages A,B] [-hour24 yes|no] [-dark yes|no]
