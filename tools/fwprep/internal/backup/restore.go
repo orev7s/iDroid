@@ -56,7 +56,6 @@ func Stage(src io.Reader, parent, build, password string, limit int64) (string, 
 
 type dirMeta struct {
 	name     string
-	mode     fs.FileMode
 	modified time.Time
 }
 
@@ -146,7 +145,7 @@ func readArchive(src io.Reader, build, password string, limit int64, root *os.Ro
 		case tar.TypeDir:
 			if err = root.Mkdir(h.Name, 0700); err == nil {
 				err = writeEntry(root, h, r)
-				dirs = append(dirs, dirMeta{h.Name, h.FileInfo().Mode(), h.ModTime})
+				dirs = append(dirs, dirMeta{h.Name, h.ModTime})
 			}
 		case tar.TypeReg:
 			err = writeEntry(root, h, r)
@@ -163,12 +162,8 @@ func readArchive(src io.Reader, build, password string, limit int64, root *os.Ro
 	if n, err := io.ReadFull(stream, tail[:]); n != 0 || err != io.EOF {
 		return stats, errors.New("unexpected or unauthenticated backup tail")
 	}
-	// Children change directory mtimes. Finish parents last and retain owner
-	// access for the host, as ikernel tracks guest permissions separately.
+	// Children change directory mtimes. Finish parents last.
 	for _, d := range slices.Backward(dirs) {
-		if err := root.Chmod(d.name, d.mode.Perm()|0700|d.mode&os.ModeSticky); err != nil {
-			return stats, err
-		}
 		if err := root.Chtimes(d.name, d.modified, d.modified); err != nil {
 			return stats, err
 		}
@@ -187,7 +182,14 @@ func writeEntry(root *os.Root, h *tar.Header, r io.Reader) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	if h.Typeflag == tar.TypeReg {
+	if h.Typeflag == tar.TypeDir {
+		// Root.Chmod uses fchmodat2, which Android 14 app processes cannot
+		// call. Use the open directory and keep it traversable by the host.
+		mode := h.FileInfo().Mode()
+		if err = f.Chmod(mode.Perm() | 0700 | mode&os.ModeSticky); err != nil {
+			return err
+		}
+	} else {
 		if _, err = io.Copy(f, r); err != nil {
 			return err
 		}
