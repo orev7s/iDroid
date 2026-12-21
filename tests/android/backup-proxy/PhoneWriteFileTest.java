@@ -6,7 +6,10 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.os.storage.StorageManager;
+import android.system.ErrnoException;
 import android.system.Os;
+import android.system.OsConstants;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -15,6 +18,19 @@ import java.util.concurrent.TimeUnit;
 
 /** A standalone instrumentation fixture; no installed iPhone or access to any user files. */
 public final class PhoneWriteFileTest extends Instrumentation {
+    private static void checkLease(ParcelFileDescriptor probe, boolean busy) throws Exception {
+        // Linux UAPI F_SETLEASE. Use the same kernel check as fwprep on Android.
+        final int setLease = 1024;
+        try {
+            Os.fcntlInt(probe.getFileDescriptor(), setLease, OsConstants.F_RDLCK);
+        } catch (ErrnoException e) {
+            if (busy && e.errno == OsConstants.EAGAIN) return;
+            throw e;
+        }
+        Os.fcntlInt(probe.getFileDescriptor(), setLease, OsConstants.F_UNLCK);
+        if (busy) throw new AssertionError("read lease admitted while editor remained open");
+    }
+
     @Override public void onCreate(Bundle options) {
         super.onCreate(options);
         start();
@@ -41,7 +57,7 @@ public final class PhoneWriteFileTest extends Instrumentation {
             BackupAccess access = new BackupAccess();
             CountDownLatch released = new CountDownLatch(1);
             BackupAccess.Writer writer = access.write();
-            try (ParcelFileDescriptor editor = PhoneWriteFile.open(getTargetContext(), temp,
+            try (ParcelFileDescriptor editor = PhoneWriteFile.open(getTargetContext().getSystemService(StorageManager.class)::openProxyFileDescriptor, temp,
                     ParcelFileDescriptor.parseMode("rwt"), () -> { writer.close(); released.countDown(); });
                  ParcelFileDescriptor copy = ParcelFileDescriptor.dup(editor.getFileDescriptor())) {
                 editor.close(); // another reference is still editing this same open file
@@ -65,6 +81,23 @@ public final class PhoneWriteFileTest extends Instrumentation {
             if (!appended.await(5, TimeUnit.SECONDS)
                     || !Arrays.equals(Files.readAllBytes(temp.toPath()), new byte[]{9, 2, 3}))
                 throw new AssertionError("append");
+            CountDownLatch editorClosed = new CountDownLatch(1);
+            try (ParcelFileDescriptor probe = ParcelFileDescriptor.open(temp,
+                    ParcelFileDescriptor.MODE_READ_ONLY)) {
+                try (ParcelFileDescriptor editor = PhoneWriteFile.open(getTargetContext(), temp,
+                        ParcelFileDescriptor.parseMode("rw"), editorClosed::countDown);
+                     ParcelFileDescriptor copy = ParcelFileDescriptor.dup(editor.getFileDescriptor())) {
+                    editor.close();  // the ordinary wrapper callback is not a backup admission check
+                    if (!editorClosed.await(5, TimeUnit.SECONDS))
+                        throw new AssertionError("no editor notification");
+                    checkLease(probe, true);
+                    Os.ftruncate(copy.getFileDescriptor(), 1);
+                    Os.fsync(copy.getFileDescriptor());
+                }
+                checkLease(probe, false);
+            }
+            if (!Arrays.equals(Files.readAllBytes(temp.toPath()), new byte[]{9}))
+                throw new AssertionError("in-place editor truncate");
             report.putString("stream", "PhoneWriteFileTest passed\n");
             status = Activity.RESULT_OK;
         } catch (Throwable e) {

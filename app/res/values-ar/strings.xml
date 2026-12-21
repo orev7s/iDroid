@@ -411,4 +411,6 @@
     <string name="settings_priv_status_shizuku_root">نشط (Shizuku Root)</string>
     <string name="settings_priv_status_shizuku_adb">نشط (Shizuku ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · انقر للاتصال أو لتغيير الوضع</string>
+    <string name="backup_editors_open">لا يزال أحد ملفات iPhone مفتوحًا للكتابة. أغلق المحرر وحاول مرة أخرى.</string>
+    <string name="backup_editor_check_failed">تعذّر على iDroid التأكد من إغلاق جميع ملفات iPhone المفتوحة للكتابة. لم تتغير بيانات النسخ الاحتياطي.</string>
 </resources>

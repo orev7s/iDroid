@@ -17,6 +17,8 @@ import (
 )
 
 // Only send a category to BackupJob. Stderr may contain personal filenames.
+var errBackupWriterOpen = errors.New("a Data file is still open for writing")
+
 func backupExitCode(err error) int {
 	if errors.Is(err, backup.ErrFormatLimit) {
 		return 20
@@ -24,18 +26,22 @@ func backupExitCode(err error) int {
 	if errors.Is(err, backup.ErrHardLink) {
 		return 21
 	}
+	if errors.Is(err, errBackupWriterOpen) {
+		return 22
+	}
 	return 1
 }
 
 func backupCmd(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected backup export, verify or stage")
+		return errors.New("expected backup export, verify, stage, exchange or check-idle")
 	}
 	flags := flag.NewFlagSet("backup "+args[0], flag.ContinueOnError)
 	root := flags.String("root", "", "offline guest root containing System and private/var")
 	archive := flags.String("archive", "", "archive path")
 	parent := flags.String("parent", "", "existing private staging parent outside guest root")
 	limit := flags.Int64("max-bytes", 0, "maximum total file payload for verify or stage")
+	includeSaved := flags.Bool("include-saved", false, "also check the saved Data volume")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -43,6 +49,12 @@ func backupCmd(args []string) error {
 		if err := endWithParent(); err != nil {
 			return err
 		}
+	}
+	if args[0] == "check-idle" && flags.NArg() == 0 && *root != "" && *archive == "" && *parent == "" && *limit == 0 {
+		return checkBackupIdle(filepath.Clean(*root), *includeSaved)
+	}
+	if *includeSaved {
+		return errors.New("-include-saved requires check-idle")
 	}
 	if args[0] == "exchange" && flags.NArg() == 0 && *root != "" && *archive == "" && *parent == "" && *limit == 0 {
 		return exchangeBackup(filepath.Clean(*root))

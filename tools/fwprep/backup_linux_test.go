@@ -3,9 +3,12 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestExchangeBackup(t *testing.T) {
@@ -107,4 +110,107 @@ func TestExchangeBackup(t *testing.T) {
 		t.Fatal("accepted missing identity")
 	}
 	check(live, live)
+}
+
+func TestBackupWriterCheck(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "root")
+	live := filepath.Join(root, "private/var")
+	saved := filepath.Join(home, "iphone-backup/saved/data")
+	for _, dir := range []string{live, saved} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := filepath.Join(live, "document")
+	if err := os.WriteFile(doc, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBackupIdle(root, true); err != nil {
+		t.Fatal(err)
+	}
+	// Renaming a document doesn't hide a writer. The volume check starts at
+	// the actual tree, not the path the document originally had.
+	fd, err := unix.Open(doc, unix.O_RDWR|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	twin, dupErr := unix.Dup(fd)
+	closeErr := unix.Close(fd)
+	if dupErr != nil {
+		t.Fatal(dupErr)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	defer func() {
+		if twin >= 0 {
+			_ = unix.Close(twin)
+		}
+	}()
+	if err := os.Rename(doc, doc+".renamed"); err != nil {
+		t.Fatal(err)
+	}
+	doc += ".renamed"
+	if err := checkBackupIdle(root, false); !errors.Is(err, errBackupWriterOpen) || backupExitCode(err) != 22 {
+		t.Fatal(err)
+	}
+	if err := unix.Ftruncate(twin, 3); err != nil {
+		t.Fatal(err)
+	}
+	buf, err := os.ReadFile(doc)
+	if err != nil || string(buf) != "ori" {
+		t.Fatalf("in-place truncate: %q %v", buf, err)
+	}
+	mapping, err := unix.Mmap(twin, 0, 3, unix.PROT_WRITE|unix.PROT_READ, unix.MAP_SHARED)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if mapping != nil {
+			_ = unix.Munmap(mapping)
+		}
+	}()
+	if err := unix.Close(twin); err != nil {
+		t.Fatal(err)
+	}
+	twin = -1
+	if err := checkBackupIdle(root, false); !errors.Is(err, errBackupWriterOpen) {
+		t.Fatal(err)
+	}
+	if err := unix.Munmap(mapping); err != nil {
+		t.Fatal(err)
+	}
+	mapping = nil
+	if err := checkBackupIdle(root, true); err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.OpenFile(filepath.Join(saved, "document"), os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	// No read traverses this symlink into the inactive copy, where the writer
+	// is immaterial for export but must veto switching back to that copy.
+	if err := os.Symlink(other.Name(), filepath.Join(live, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBackupIdle(root, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBackupIdle(root, true); !errors.Is(err, errBackupWriterOpen) {
+		t.Fatal(err)
+	}
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBackupIdle(root, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(saved, saved+".missing"); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBackupIdle(root, true); err == nil || backupExitCode(err) == 22 {
+		t.Fatal(err)
+	}
 }

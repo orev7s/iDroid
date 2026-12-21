@@ -21,7 +21,7 @@ import java.util.Arrays;
 
 /** The installer worker owns one offline operation, independent of Settings recreation. */
 final class BackupJob {
-    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, SAVED, HARD_LINK, LIMIT, EXPORT_FAILED, CREATE_FAILED, OUTPUT_FAILED }
+    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, SAVED, HARD_LINK, LIMIT, EXPORT_FAILED, CREATE_FAILED, OUTPUT_FAILED, EDITORS_OPEN, EDITOR_CHECK_FAILED }
     static volatile BackupJob current;
     final Action action;
     volatile Result result;
@@ -107,6 +107,11 @@ final class BackupJob {
             AndroidFolder.stop(Device.PHONE);
             Kernel.offline(c);
             GuestFiles.cancelAppCryptexBackfill(new File(c.getFilesDir(), "root"));
+            // Start() has closed admissions, and the guest can no longer open a file.
+            // Confirm all older raw editor file descriptions have actually closed.
+            Result idle = checkEditors(c);
+            if (idle != Result.DONE) return idle;
+            failure = Result.FAILED;
         }
         if (action == Action.SWAP) {
             commit();
@@ -139,6 +144,26 @@ final class BackupJob {
             return exchange(c);
         } finally {
             if (action == Action.RESTORE) FirmwareInstall.deleteTree(incoming);
+        }
+    }
+
+    private Result checkEditors(Context c) throws IOException {
+        if (cancelled) return Result.CANCELLED;
+        ProcessBuilder check = worker(c, "check-idle");
+        if (action == Action.SWAP) check.command().add("-include-saved");
+        check.redirectOutput(new File("/dev/null"));
+        failure = Result.EDITOR_CHECK_FAILED;
+        Process p = child = check.start();
+        try {
+            if (cancelled) return Result.CANCELLED;
+            switch (BackupInput.waitFor(p)) {
+                case 0: return Result.DONE;
+                case 22: return Result.EDITORS_OPEN;
+                default: return Result.EDITOR_CHECK_FAILED;
+            }
+        } finally {
+            if (p.isAlive()) { p.destroyForcibly(); BackupInput.waitFor(p); }
+            child = null;
         }
     }
 

@@ -14,9 +14,9 @@ import android.system.OsConstants;
 import java.io.File;
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-/** The client receives a proxy, never the backing file: release belongs to the last
- * reference to the open file, not to a particular ParcelFileDescriptor wrapper. */
+/** Streaming writes use a proxy. Read/write editors need a real file for ftruncate. */
 final class PhoneWriteFile extends ProxyFileDescriptorCallback {
     private static Handler handler;
     private final ParcelFileDescriptor backing;
@@ -42,7 +42,29 @@ final class PhoneWriteFile extends ProxyFileDescriptorCallback {
     }
 
     static ParcelFileDescriptor open(Context c, File file, int mode, Runnable saved) throws IOException {
+        if ((mode & ParcelFileDescriptor.MODE_READ_WRITE) == ParcelFileDescriptor.MODE_READ_WRITE)
+            return openEditor(file, mode, saved);
         return open(c.getSystemService(StorageManager.class)::openProxyFileDescriptor, file, mode, saved);
+    }
+
+    private static ParcelFileDescriptor openEditor(File file, int mode, Runnable saved) throws IOException {
+        // Android's proxy has no resize callback. The offline backup worker checks
+        // for real writable opens; this listener still supplies the UI notification.
+        AtomicBoolean ready = new AtomicBoolean();
+        ParcelFileDescriptor editor = ParcelFileDescriptor.open(file,
+                mode & ~ParcelFileDescriptor.MODE_TRUNCATE, callbacks(),
+                error -> { if (ready.get()) saved.run(); });
+        try {
+            if (!OsConstants.S_ISREG(Os.fstat(editor.getFileDescriptor()).st_mode))
+                throw new IOException("Not a regular document");
+            if ((mode & ParcelFileDescriptor.MODE_TRUNCATE) != 0)
+                Os.ftruncate(editor.getFileDescriptor(), 0);
+            ready.set(true);
+            return editor;
+        } catch (ErrnoException | IOException e) {
+            try { editor.close(); } catch (IOException close) { e.addSuppressed(close); }
+            throw new IOException(e);
+        }
     }
 
     static ParcelFileDescriptor open(ProxyOpener opener, File file, int mode, Runnable saved) throws IOException {

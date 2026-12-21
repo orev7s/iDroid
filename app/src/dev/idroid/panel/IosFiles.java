@@ -350,7 +350,8 @@ public final class IosFiles extends DocumentsProvider {
         }
     }
 
-    // Reads hold admission only while resolving/querying/opening. A writable fd holds it until close.
+    // Reads hold admission while opening. A writable handle also counts until its close
+    // callback; the backup worker checks actual raw fd lifetime after closing admissions.
     private BackupAccess.Writer admit(String id) throws FileNotFoundException {
         if (iosDevice(root(id)) != Device.PHONE) return null;
         BackupAccess.Writer writer = BackupAccess.phone.write();

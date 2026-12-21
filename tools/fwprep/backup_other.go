@@ -7,3 +7,7 @@ package main
 import "errors"
 
 func exchangeBackup(string) error { return errors.New("Data exchange requires Linux or Android") }
+
+func checkBackupIdle(string, bool) error {
+	return errors.New("Data writer checks require Linux or Android")
+}

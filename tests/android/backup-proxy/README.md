@@ -8,4 +8,7 @@ adb shell am instrument -w dev.idroid.backupproxytest/dev.idroid.panel.PhoneWrit
 ```
 
 Expect `PhoneWriteFileTest passed`. This tests Android's real proxy callbacks,
-file contents and writer admission. It does not test restoring or booting a guest.
+file contents and writer admission, then checks that a real read/write editor
+can shrink its file and prevents the offline worker's Linux read lease until the
+last reference closes. A lease error on the idle file means this Android build
+or filesystem does not support the backup writer check. It does not test restoring or booting a guest.

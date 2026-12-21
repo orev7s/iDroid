@@ -411,4 +411,6 @@
     <string name="settings_priv_status_shizuku_root">Etkin (Shizuku Root)</string>
     <string name="settings_priv_status_shizuku_adb">Etkin (Shizuku ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · Bağlanmak veya modu değiştirmek için dokunun</string>
+    <string name="backup_editors_open">Bir iPhone dosyası hâlâ yazmaya açık. Düzenleyiciyi kapatıp tekrar deneyin.</string>
+    <string name="backup_editor_check_failed">iDroid, iPhone dosyalarının yazmaya kapalı olduğunu doğrulayamadı. Yedekleme verileri değiştirilmedi.</string>
 </resources>

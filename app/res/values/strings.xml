@@ -425,4 +425,6 @@
     <string name="settings_priv_status_shizuku_root">Active (Shizuku Root)</string>
     <string name="settings_priv_status_shizuku_adb">Active (Shizuku ADB)</string>
     <string name="settings_priv_status_waiting">%1$s · Tap to connect or change mode</string>
+    <string name="backup_editors_open">An iPhone file is still open for writing. Close the editor and try again.</string>
+    <string name="backup_editor_check_failed">iDroid could not check that all iPhone files were closed for writing. No backup data was changed.</string>
 </resources>

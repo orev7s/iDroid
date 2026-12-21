@@ -59,7 +59,7 @@ final class BackupSettings {
             ui.progress(body, 16).setIndeterminate(true);
             progress = ui.text(body, "", 15, ui.textSecondary, 16);
             progress.post(tick);
-            if (job.action != Action.SWAP && job.action != Action.DISCARD)
+            if (job.action != Action.DISCARD)
                 ui.button(body, a.getString(android.R.string.cancel), v -> {
                     job.cancel();
                     v.setEnabled(false);
@@ -107,6 +107,8 @@ final class BackupSettings {
             case OUTPUT_FAILED: return R.string.backup_output_failed;
             case EXPORT_FAILED: return R.string.backup_export_failed;
             case NO_SPACE: return R.string.backup_space;
+            case EDITORS_OPEN: return R.string.backup_editors_open;
+            case EDITOR_CHECK_FAILED: return R.string.backup_editor_check_failed;
             case PENDING_SHARE: return R.string.backup_pending_share;
             case CANCELLED: return R.string.backup_cancelled;
             case SAVED: return R.string.backup_saved;
