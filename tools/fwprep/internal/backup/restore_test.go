@@ -112,3 +112,43 @@ func TestRejectUnsafePaths(t *testing.T) {
 		}
 	}
 }
+
+func TestGuestPipes(t *testing.T) {
+	source := t.TempDir()
+	data, err := os.OpenRoot(source)
+	must(t, err)
+	defer data.Close()
+	const inbox = "mobile/Media/iDroidInbox"
+	const cache = "mobile/Containers/Data/Application/test/Library/Caches"
+	for _, dir := range []string{inbox, cache} {
+		must(t, data.MkdirAll(dir, 0700))
+	}
+	pipes := []string{inbox + "/.wake", cache + "/idroid-clip-in", cache + "/idroid-clip-out"}
+	for _, name := range pipes {
+		must(t, unix.Mkfifo(filepath.Join(source, name), 0600))
+	}
+	must(t, data.WriteFile(inbox+"/note", []byte("kept"), 0600))
+	must(t, data.WriteFile(cache+"/regular", []byte("also kept"), 0600))
+	r, err := age.NewScryptRecipient(testPassword)
+	must(t, err)
+	r.SetWorkFactor(10)
+	var out bytes.Buffer
+	must(t, writeArchive(&out, data, "24B156", r))
+	dir, _, err := Stage(&out, t.TempDir(), "24B156", testPassword, 1024)
+	must(t, err)
+	for _, name := range pipes {
+		if _, err := os.Lstat(filepath.Join(dir, "data", name)); !os.IsNotExist(err) {
+			t.Fatalf("restored pipe %q: %v", name, err)
+		}
+		if info, err := data.Lstat(name); err != nil || info.Mode()&os.ModeNamedPipe == 0 {
+			t.Fatalf("source pipe %q changed", name)
+		}
+	}
+	for name, want := range map[string]string{inbox + "/note": "kept", cache + "/regular": "also kept"} {
+		got, err := os.ReadFile(filepath.Join(dir, "data", name))
+		must(t, err)
+		if string(got) != want {
+			t.Fatalf("lost sibling %q", name)
+		}
+	}
+}

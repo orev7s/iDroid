@@ -60,9 +60,11 @@ func writeArchive(dst io.Writer, data *os.Root, build string, recipient age.Reci
 			return err
 		}
 		mode := info.Mode()
-		if mode&os.ModeSocket != 0 {
+		// The installer and clipboard helpers recreate their named pipes
+		// at startup. They have no stored contents and opening one can block.
+		if mode&(os.ModeSocket|os.ModeNamedPipe) != 0 {
 			return nil
-		} // recreated by guest daemons
+		}
 		var target string
 		if mode&os.ModeSymlink != 0 {
 			target, err = data.Readlink(name)
