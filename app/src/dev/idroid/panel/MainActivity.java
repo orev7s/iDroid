@@ -1178,6 +1178,14 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 Kernel.State state = Kernel.boot(app);
+                if (state == Kernel.State.BACKUP_BUSY) {
+                    // Offline jobs own the shutdown; a blocked boot is not a guest failure.
+                    runOnUiThread(() -> {
+                        if (link == startLink && !isFinishing() && !isDestroyed())
+                            panel.setStatus(getString(R.string.backup_title), getString(R.string.backup_busy));
+                    });
+                    return;
+                }
                 if (state != Kernel.State.RUNNING) {
                     BackgroundService.stop();
                     boolean gpu = state == Kernel.State.FAILED && Kernel.gpuRequired();

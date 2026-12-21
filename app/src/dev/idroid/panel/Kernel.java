@@ -50,7 +50,7 @@ final class Kernel {
     private static int analyzedBoot;
     private static int phantomKilledBoot;
 
-    enum State { NO_FIRMWARE, RUNNING, FAILED }
+    enum State { NO_FIRMWARE, RUNNING, FAILED, BACKUP_BUSY }
 
     /** The last boot needed a working GPU host. Setup checks the device separately. */
     private static volatile boolean gpuRequired;
@@ -73,7 +73,7 @@ final class Kernel {
 
     /** Boots iOS unless it is running already (from this or an earlier app process). */
     static synchronized State boot(Context c) {
-        if (shuttingDown || BackupJob.busy()) return State.FAILED;
+        if (shuttingDown) return State.FAILED;
         return boot(c, false);
     }
 
@@ -114,7 +114,13 @@ final class Kernel {
 
     private static State boot(Context c, boolean safe) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
-        if (process != null && process.isAlive()) {
+        BackupAccess.Action action = BackupJob.activeAction();
+        boolean running = process != null && process.isAlive();
+        // A surviving child can answer after launchd dies: only reattach by socket
+        // when we have no process handle. Never probe during an offline operation.
+        boolean reattach = process == null && (action == null || action.leavesGuestRunning()) && panelAnswers(c);
+        if (!BackupAccess.Action.permitsBoot(action, running || reattach)) return State.BACKUP_BUSY;
+        if (running) {
             if (Device.current(c).wifiBridge()) WifiLink.start(c);
             return State.RUNNING;
         }
@@ -122,9 +128,7 @@ final class Kernel {
         ExitReport.finish();
         NetworkLink.start(c, home(c));
         AndroidFolder.start(c, Device.current(c));
-        // A surviving guest child can still answer the panel after launchd was killed.
-        // Only trust the socket when we have no launchd handle (an earlier app process).
-        if (process == null && panelAnswers(c)) {
+        if (reattach) {
             Device current = Device.current(c);
             if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
             if ((current == Device.PHONE || current == Device.MAC) && video == null)

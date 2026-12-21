@@ -15,7 +15,7 @@ import android.widget.TextView;
 
 import java.nio.charset.StandardCharsets;
 
-import dev.idroid.panel.BackupJob.Action;
+import dev.idroid.panel.BackupAccess.Action;
 
 final class BackupSettings {
     private static final int CREATE = 810, CHECK = 811, RESTORE = 812;

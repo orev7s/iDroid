@@ -6,6 +6,8 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.CancellationSignal;
 
+import dev.idroid.panel.BackupAccess.Action;
+
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
@@ -16,7 +18,6 @@ import java.util.Arrays;
 
 /** The installer worker owns one offline operation, independent of Settings recreation. */
 final class BackupJob {
-    enum Action { EXPORT, VERIFY, RESTORE, SWAP, DISCARD }
     enum Result { DONE, FAILED, CANCELLED, NO_SPACE, SAVED, LIMIT, EXPORT_FAILED, OUTPUT_FAILED }
     static volatile BackupJob current;
     final Action action;
@@ -31,10 +32,12 @@ final class BackupJob {
 
     private BackupJob(Action action) { this.action = action; }
 
-    static boolean busy() {
+    static Action activeAction() {
         BackupJob job = current;
-        return job != null && job.result == null;
+        return job != null && job.result == null ? job.action : null;
     }
+
+    static boolean busy() { return activeAction() != null; }
 
     static File folder(Context c) { return new File(c.getFilesDir(), "iphone-backup"); }
     static File saved(Context c) { return new File(folder(c), "saved"); }
@@ -93,7 +96,7 @@ final class BackupJob {
             if (!FirmwareInstall.deleteTree(incoming) || !saved.renameTo(incoming)) return Result.FAILED;
             return FirmwareInstall.deleteTree(incoming) ? Result.DONE : Result.FAILED;
         }
-        if (action != Action.VERIFY) {
+        if (!action.leavesGuestRunning()) {
             AndroidFolder.stop(Device.PHONE);
             Kernel.offline(c);
             GuestFiles.cancelAppCryptexBackfill(new File(c.getFilesDir(), "root"));

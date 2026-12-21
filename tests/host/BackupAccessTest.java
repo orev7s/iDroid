@@ -13,6 +13,14 @@ public final class BackupAccessTest {
     }
 
     public static void main(String[] args) {
+        check("ordinary boot and reconnect are allowed", BackupAccess.Action.permitsBoot(null, false)
+                && BackupAccess.Action.permitsBoot(null, true));
+        for (BackupAccess.Action action : BackupAccess.Action.values()) {
+            check(action + " cannot start a guest", !BackupAccess.Action.permitsBoot(action, false));
+            check(action + " reconnect policy", BackupAccess.Action.permitsBoot(action, true)
+                    == (action == BackupAccess.Action.VERIFY || action == BackupAccess.Action.DISCARD));
+        }
+
         BackupAccess access = new BackupAccess();
         check("backup starts when idle", access.beginBackup());
         check("second backup rejected", !access.beginBackup());
