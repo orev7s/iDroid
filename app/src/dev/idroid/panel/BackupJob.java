@@ -141,7 +141,7 @@ final class BackupJob {
 
     private Result exchange(Context c) throws IOException {
         Process p = worker(c, "exchange").start();
-        if (waitFor(p) != 0) return Result.SAVED;
+        if (BackupInput.waitFor(p) != 0) return Result.SAVED;
         SendToAndroid.dataExchanged();
         IosFiles.rootsChanged(c);
         return Result.DONE;
@@ -163,28 +163,26 @@ final class BackupJob {
                 stdin.write(password);
                 stdin.write('\n');
                 Arrays.fill(password, (byte) 0);
+                int status;
                 if (exporting) {
                     stdin.close();
                     failure = Result.OUTPUT_FAILED;
                     try (OutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)) {
                         copy(stdout, out);
                     }
+                    status = BackupInput.waitFor(p);
                 } else {
                     try (InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd)) {
-                        copy(in, stdin);
+                        status = BackupInput.send(in, p, () -> cancelled, n -> bytes += n);
                     }
-                    stdin.close();
-                    // Only the staged path and counts are printed.
-                    while (stdout.read() != -1) { }
                 }
-                int status = waitFor(p);
                 if (status != 0) {
                     if (status == 20) failure = Result.LIMIT;
                     else if (exporting) failure = Result.EXPORT_FAILED;
                     throw new IOException();
                 }
             } finally {
-                if (p.isAlive()) { p.destroyForcibly(); waitFor(p); }
+                if (p.isAlive()) { p.destroyForcibly(); BackupInput.waitFor(p); }
                 child = null;
             }
         } finally {
@@ -200,17 +198,5 @@ final class BackupJob {
             bytes += n;
         }
         if (cancelled) throw new IOException();
-    }
-
-    private static int waitFor(Process p) {
-        boolean interrupted = false;
-        try {
-            for (;;) {
-                try { return p.waitFor(); }
-                catch (InterruptedException e) { interrupted = true; }
-            }
-        } finally {
-            if (interrupted) Thread.currentThread().interrupt();
-        }
     }
 }

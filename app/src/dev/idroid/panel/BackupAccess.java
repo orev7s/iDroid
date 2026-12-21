@@ -2,7 +2,7 @@
 
 package dev.idroid.panel;
 
-/** A provider opens on a binder thread but learns of close on the main thread.
+/** A provider opens on a binder thread but learns of the final close on a callback thread.
  * Count admissions instead of holding a thread-owned lock across a descriptor. */
 final class BackupAccess {
     static final BackupAccess phone = new BackupAccess();

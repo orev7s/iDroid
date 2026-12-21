@@ -2161,6 +2161,10 @@ public final class SettingsActivity extends Activity {
      * firmware is downloaded or installed: that is the current device's.
      */
     private void switchTo(Device d) {
+        if (BackupJob.busy()) {
+            android.widget.Toast.makeText(this, R.string.backup_busy, android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         if (DownloadService.running()) {
             android.widget.Toast.makeText(this, R.string.settings_device_busy, android.widget.Toast.LENGTH_LONG).show();
             return;
@@ -2172,8 +2176,13 @@ public final class SettingsActivity extends Activity {
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     final android.content.Context app = getApplicationContext();
                     new Thread(() -> {
-                        Kernel.switchTo(app, d);
+                        boolean switched = Kernel.switchDevice(app, d);
                         runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (!switched) {
+                                android.widget.Toast.makeText(this, R.string.backup_busy, android.widget.Toast.LENGTH_LONG).show();
+                                return;
+                            }
                             startActivity(new android.content.Intent(app, MainActivity.class)
                                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
                                             | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));

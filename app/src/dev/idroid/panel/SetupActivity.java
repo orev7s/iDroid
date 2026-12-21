@@ -313,6 +313,10 @@ public final class SetupActivity extends Activity {
      * a firmware is downloaded or installed: that is the current device's.
      */
     private void choose(Device d) {
+        if (BackupJob.busy()) {
+            android.widget.Toast.makeText(this, R.string.backup_busy, android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         if (DownloadService.running()) {
             android.widget.Toast.makeText(this, R.string.settings_device_busy, android.widget.Toast.LENGTH_LONG).show();
             return;
@@ -322,10 +326,15 @@ public final class SetupActivity extends Activity {
         render();  // Start and the rows wait
         final android.content.Context app = getApplicationContext();
         new Thread(() -> {
-            Kernel.switchTo(app, d);
+            boolean switched = Kernel.switchDevice(app, d);
             runOnUiThread(() -> {
                 switching = false;
                 if (isFinishing() || isDestroyed()) return;
+                if (!switched) {
+                    render();
+                    android.widget.Toast.makeText(this, R.string.backup_busy, android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
                 if (!Setup.needed(app)) {  // set up already: the app opens as it
                     startActivity(new Intent(app, MainActivity.class)
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));

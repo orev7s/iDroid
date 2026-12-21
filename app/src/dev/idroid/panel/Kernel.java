@@ -503,7 +503,16 @@ final class Kernel {
      * the switch ran) waits and then starts the new device, never the old one again, and
      * never takes the old one's last moments for the new one running.
      */
-    static synchronized void switchTo(Context c, Device d) {
+    static synchronized boolean switchDevice(Context c, Device d) {
+        // Exclude a backup starting between the confirmation and Device.select.
+        try (BackupAccess.Writer selection = BackupAccess.phone.write()) {
+            if (selection == null || BackupJob.busy()) return false;
+            switchTo(c, d);
+            return true;
+        }
+    }
+
+    private static synchronized void switchTo(Context c, Device d) {
         if (BackupJob.busy() && d != Device.PHONE) return;
         synchronized (bootLock) { ++generation; }  // retire even a watcher without a Process
         BackgroundService.stop();

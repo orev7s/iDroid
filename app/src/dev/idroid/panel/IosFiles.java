@@ -352,21 +352,23 @@ public final class IosFiles extends DocumentsProvider {
             }
         }
         try {
+            Runnable saved = () -> {
+                if (key != null) {
+                    synchronized (WRITERS) {
+                        if (WRITERS.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null) == null)
+                            PLACEHOLDERS.remove(key);  // saved into: no longer only made
+                    }
+                }
+                try {
+                    if (!mac) shared(f);
+                    changed(parent(id));
+                } finally {
+                    if (writer != null) writer.close();
+                }
+            };
+            if (writer != null) return PhoneWriteFile.open(getContext(), f, access, saved);
             return ParcelFileDescriptor.open(f, access, new android.os.Handler(android.os.Looper.getMainLooper()),
-                    e -> {
-                        if (key != null) {
-                            synchronized (WRITERS) {
-                                if (WRITERS.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null) == null)
-                                    PLACEHOLDERS.remove(key);  // saved into: no longer only made
-                            }
-                        }
-                        try {
-                            if (!mac) shared(f);
-                            changed(parent(id));
-                        } finally {
-                            if (writer != null) writer.close();
-                        }
-                    });
+                    error -> saved.run());
         } catch (IOException | RuntimeException e) {
             if (key != null) {
                 synchronized (WRITERS) {
