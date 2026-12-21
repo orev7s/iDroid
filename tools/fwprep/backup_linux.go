@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -54,6 +55,11 @@ func exchangeBackup(root string) error {
 		if err != nil {
 			return err
 		}
+	}
+	// The registry and panel's display settings stay on this host. Even for
+	// the same build, do not activate cached answers from the other tree.
+	if err := clearDataMobileGestaltCache(filepath.Join(saved, "data")); err != nil {
+		return fmt.Errorf("clear incoming MobileGestalt cache: %w", err)
 	}
 	fd := int(home.Fd())
 	return unix.Renameat2(fd, "root/private/var", fd, "iphone-backup/saved/data", unix.RENAME_EXCHANGE)

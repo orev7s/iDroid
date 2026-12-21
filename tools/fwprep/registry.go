@@ -975,68 +975,70 @@ func refreshRegistry(root, tree string) (bool, error) {
 // upgraded roots instead of serving stale cached answers. Symlinked directories and files
 // are skipped so a guest-controlled link cannot redirect deletion outside root.
 func clearMobileGestaltCache(root string) {
-	if fi, err := os.Lstat(root); err != nil || !fi.IsDir() {
-		return
+	data, err := walkRealDirs(root, "private", "var")
+	if err == nil && data != "" {
+		err = clearDataMobileGestaltCache(data)
 	}
-	removeGuestRegularFile(root, "private", "var", "mobile", "Library", "Caches", "com.apple.MobileGestalt.plist")
-	sg := walkRealDirs(root, "private", "var", "containers", "Shared", "SystemGroup")
-	if sg == "" {
-		return
-	}
-	entries, err := os.ReadDir(sg)
 	if err != nil {
-		if !os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "fwprep: cannot scan SystemGroup for MobileGestalt cache: %v\n", err)
-		}
-		return
+		fmt.Fprintf(os.Stderr, "fwprep: cannot clear MobileGestalt cache: %v\n", err)
+	}
+}
+
+// clearDataMobileGestaltCache works on either the live Data volume or the
+// offline Data tree about to replace it. Only the derived regular files go.
+func clearDataMobileGestaltCache(data string) error {
+	const cache = "com.apple.MobileGestalt.plist"
+	err := removeGuestRegularFile(data, cache, "mobile", "Library", "Caches")
+	sg, scanErr := walkRealDirs(data, "containers", "Shared", "SystemGroup")
+	if scanErr != nil || sg == "" {
+		return errors.Join(err, scanErr)
+	}
+	entries, scanErr := os.ReadDir(sg)
+	if scanErr != nil {
+		return errors.Join(err, scanErr)
 	}
 	for _, entry := range entries {
-		group := filepath.Join(sg, entry.Name())
-		if fi, err := os.Lstat(group); err != nil || !fi.IsDir() {
-			continue
+		if entry.IsDir() {
+			if e := removeGuestRegularFile(filepath.Join(sg, entry.Name()), cache, "Library", "Caches"); e != nil {
+				err = errors.Join(err, e)
+			}
 		}
-		removeGuestRegularFile(group, "Library", "Caches", "com.apple.MobileGestalt.plist")
 	}
+	return err
 }
 
-func walkRealDirs(base string, dirs ...string) string {
+// A missing or non-directory component (including a symlink) means skip the path.
+func walkRealDirs(base string, dirs ...string) (string, error) {
 	fi, err := os.Lstat(base)
-	if err != nil || !fi.IsDir() {
-		return ""
+	if os.IsNotExist(err) || (err == nil && !fi.IsDir()) {
+		return "", nil
 	}
-	cur := base
-	for _, d := range dirs {
-		cur = filepath.Join(cur, d)
-		fi, err := os.Lstat(cur)
-		if err != nil || !fi.IsDir() {
-			return ""
-		}
+	if err != nil {
+		return "", err
 	}
-	return cur
+	if len(dirs) == 0 {
+		return base, nil
+	}
+	return walkRealDirs(filepath.Join(base, dirs[0]), dirs[1:]...)
 }
 
-func removeGuestRegularFile(base string, components ...string) {
-	if len(components) == 0 {
-		return
+func removeGuestRegularFile(base, name string, dirs ...string) error {
+	dir, err := walkRealDirs(base, dirs...)
+	if err != nil || dir == "" {
+		return err
 	}
-	dir := walkRealDirs(base, components[:len(components)-1]...)
-	if dir == "" {
-		return
-	}
-	target := filepath.Join(dir, components[len(components)-1])
+	target := filepath.Join(dir, name)
 	fi, err := os.Lstat(target)
-	if err != nil {
-		if !os.IsNotExist(err) {
-			fmt.Fprintf(os.Stderr, "fwprep: cannot inspect MobileGestalt cache %s: %v\n", target, err)
+	if os.IsNotExist(err) || (err == nil && !fi.Mode().IsRegular()) {
+		return nil
+	}
+	if err == nil {
+		err = os.Remove(target)
+		if os.IsNotExist(err) {
+			return nil
 		}
-		return
 	}
-	if !fi.Mode().IsRegular() {
-		return
-	}
-	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
-		fmt.Fprintf(os.Stderr, "fwprep: cannot remove MobileGestalt cache %s: %v\n", target, err)
-	}
+	return err
 }
 
 // installRegistry makes the root's registry from the device tree, and keeps the tree and
