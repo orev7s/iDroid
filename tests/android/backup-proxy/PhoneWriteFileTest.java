@@ -27,6 +27,17 @@ public final class PhoneWriteFileTest extends Instrumentation {
         try {
             temp = File.createTempFile("editor", ".txt", getTargetContext().getCacheDir());
             Files.write(temp.toPath(), new byte[]{8, 7, 6, 5});
+            // Failed proxy setup is an unsuccessful open, not a completed save.
+            java.io.IOException expected = new java.io.IOException("proxy unavailable");
+            try {
+                PhoneWriteFile.open((mode, cb, handler) -> { throw expected; }, temp,
+                        ParcelFileDescriptor.parseMode("rwt"), () -> { throw new AssertionError("false save"); });
+                throw new AssertionError("failed proxy accepted");
+            } catch (java.io.IOException failure) {
+                if (failure != expected) throw failure;
+            }
+            if (!Arrays.equals(Files.readAllBytes(temp.toPath()), new byte[]{8, 7, 6, 5}))
+                throw new AssertionError("failed proxy truncated the original");
             BackupAccess access = new BackupAccess();
             CountDownLatch released = new CountDownLatch(1);
             BackupAccess.Writer writer = access.write();

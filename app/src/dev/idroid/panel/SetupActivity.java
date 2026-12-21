@@ -329,18 +329,13 @@ public final class SetupActivity extends Activity {
             boolean switched = Kernel.switchDevice(app, d);
             runOnUiThread(() -> {
                 switching = false;
-                if (isFinishing() || isDestroyed()) return;
-                if (!switched) {
+                if (switched && (!Setup.needed(app) || isChangingConfigurations())) {
+                    // The new panel routes an unconfigured device to a fresh guide as needed.
+                    MainActivity.relaunchForDevice(app);
+                } else if (!isFinishing() && !isDestroyed()) {
                     render();
-                    android.widget.Toast.makeText(this, R.string.backup_busy, android.widget.Toast.LENGTH_LONG).show();
-                    return;
-                }
-                if (!Setup.needed(app)) {  // set up already: the app opens as it
-                    startActivity(new Intent(app, MainActivity.class)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-                    finish();
-                } else {
-                    render();
+                    if (!switched)
+                        android.widget.Toast.makeText(this, R.string.backup_busy, android.widget.Toast.LENGTH_LONG).show();
                 }
             });
         }, "choose device").start();

@@ -21,7 +21,7 @@ final class PhoneWriteFile extends ProxyFileDescriptorCallback {
     private static Handler handler;
     private final ParcelFileDescriptor backing;
     private final boolean append;
-    private final Runnable saved;
+    private Runnable saved;  // armed only when open succeeds
 
     private static synchronized Handler callbacks() {
         if (handler == null) {
@@ -32,22 +32,40 @@ final class PhoneWriteFile extends ProxyFileDescriptorCallback {
         return handler;
     }
 
-    private PhoneWriteFile(ParcelFileDescriptor backing, boolean append, Runnable saved) {
+    private PhoneWriteFile(ParcelFileDescriptor backing, boolean append) {
         this.backing = backing;
         this.append = append;
-        this.saved = saved;
+    }
+
+    interface ProxyOpener {
+        ParcelFileDescriptor open(int mode, ProxyFileDescriptorCallback callback, Handler handler) throws IOException;
     }
 
     static ParcelFileDescriptor open(Context c, File file, int mode, Runnable saved) throws IOException {
-        ParcelFileDescriptor raw = ParcelFileDescriptor.open(file, mode);
+        return open(c.getSystemService(StorageManager.class)::openProxyFileDescriptor, file, mode, saved);
+    }
+
+    static ParcelFileDescriptor open(ProxyOpener opener, File file, int mode, Runnable saved) throws IOException {
+        // Do not discard the editor's original contents until a replacement descriptor exists.
+        ParcelFileDescriptor raw = ParcelFileDescriptor.open(file, mode & ~ParcelFileDescriptor.MODE_TRUNCATE);
+        PhoneWriteFile callback = new PhoneWriteFile(raw, (mode & ParcelFileDescriptor.MODE_APPEND) != 0);
+        ParcelFileDescriptor proxy = null;
         try {
-            PhoneWriteFile callback = new PhoneWriteFile(raw, (mode & ParcelFileDescriptor.MODE_APPEND) != 0, saved);
-            // Creation, truncation and append apply to the real file. Only the access
-            // mode is needed to open the proxy, which supports positioned reads/writes.
-            return c.getSystemService(StorageManager.class).openProxyFileDescriptor(
-                    mode & ParcelFileDescriptor.MODE_READ_WRITE, callback, callbacks());
+            proxy = opener.open(mode & ParcelFileDescriptor.MODE_READ_WRITE, callback, callbacks());
+            synchronized (callback) {
+                if (!raw.getFileDescriptor().valid()) throw new IOException("Proxy already released");
+                if ((mode & ParcelFileDescriptor.MODE_TRUNCATE) != 0) {
+                    try { Os.ftruncate(raw.getFileDescriptor(), 0); }
+                    catch (ErrnoException e) { throw new IOException(e); }
+                }
+                callback.saved = saved;
+            }
+            return proxy;
         } catch (IOException | RuntimeException e) {
-            raw.close();
+            // IosFiles rolls back its writer counts when open fails. A later proxy
+            // release must not call saved() as well.
+            if (proxy != null) try { proxy.close(); } catch (IOException close) { e.addSuppressed(close); }
+            try { raw.close(); } catch (IOException close) { e.addSuppressed(close); }
             throw e;
         }
     }
@@ -95,9 +113,9 @@ final class PhoneWriteFile extends ProxyFileDescriptorCallback {
         Os.fsync(backing.getFileDescriptor());
     }
 
-    @Override public void onRelease() {
+    @Override public synchronized void onRelease() {
         try { backing.close(); }
         catch (IOException ignored) { }
-        finally { saved.run(); }
+        finally { if (saved != null) saved.run(); }
     }
 }

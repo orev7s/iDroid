@@ -2178,15 +2178,14 @@ public final class SettingsActivity extends Activity {
                     new Thread(() -> {
                         boolean switched = Kernel.switchDevice(app, d);
                         runOnUiThread(() -> {
-                            if (isFinishing() || isDestroyed()) return;
                             if (!switched) {
+                                if (isFinishing() || isDestroyed()) return;
                                 android.widget.Toast.makeText(this, R.string.backup_busy, android.widget.Toast.LENGTH_LONG).show();
                                 return;
                             }
-                            startActivity(new android.content.Intent(app, MainActivity.class)
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                                            | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK));
-                            finish();
+                            // Device.select already committed, even if Settings was recreated.
+                            MainActivity.relaunchForDevice(app);
+                            if (!isFinishing() && !isDestroyed()) finish();
                         });
                     }, "switch device").start();
                 })
