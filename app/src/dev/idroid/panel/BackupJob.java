@@ -2,9 +2,12 @@
 
 package dev.idroid.panel;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
 import android.os.CancellationSignal;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 
 import dev.idroid.panel.BackupAccess.Action;
 
@@ -18,7 +21,7 @@ import java.util.Arrays;
 
 /** The installer worker owns one offline operation, independent of Settings recreation. */
 final class BackupJob {
-    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, SAVED, LIMIT, EXPORT_FAILED, OUTPUT_FAILED }
+    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, SAVED, LIMIT, EXPORT_FAILED, CREATE_FAILED, OUTPUT_FAILED }
     static volatile BackupJob current;
     final Action action;
     volatile Result result;
@@ -156,11 +159,20 @@ final class BackupJob {
 
     private void transfer(Context c, ProcessBuilder command, Uri uri, byte[] password, boolean exporting)
             throws IOException {
-        if (exporting) failure = Result.OUTPUT_FAILED;
-        android.os.ParcelFileDescriptor fd = c.getContentResolver()
-                .openFileDescriptor(uri, exporting ? "wt" : "r", signal);
+        ContentResolver resolver = c.getContentResolver();
+        if (exporting) {
+            failure = Result.CREATE_FAILED;
+            if (cancelled || !DocumentsContract.isTreeUri(uri)) throw new IOException();
+            Uri parent = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri));
+            // Only open a newly created child, never a document chosen for replacement.
+            uri = DocumentsContract.createDocument(resolver, parent, "application/octet-stream",
+                    "iPhone-" + System.currentTimeMillis() + ".age");
+            if (uri == null || uri.equals(parent)) throw new IOException();
+            failure = Result.OUTPUT_FAILED;
+        }
+        ParcelFileDescriptor fd = resolver.openFileDescriptor(uri, exporting ? "w" : "r", signal);
         if (fd == null) throw new IOException();
-        try (android.os.ParcelFileDescriptor opened = fd) {
+        try (ParcelFileDescriptor opened = fd) {
             document = fd;
             if (cancelled) throw new IOException();
             if (exporting) failure = Result.EXPORT_FAILED;
@@ -174,12 +186,12 @@ final class BackupJob {
                 if (exporting) {
                     stdin.close();
                     failure = Result.OUTPUT_FAILED;
-                    try (OutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)) {
+                    try (OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(fd)) {
                         copy(stdout, out);
                     }
                     status = BackupInput.waitFor(p);
                 } else {
-                    try (InputStream in = new android.os.ParcelFileDescriptor.AutoCloseInputStream(fd)) {
+                    try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(fd)) {
                         status = BackupInput.send(in, p, () -> cancelled, n -> bytes += n);
                     }
                 }

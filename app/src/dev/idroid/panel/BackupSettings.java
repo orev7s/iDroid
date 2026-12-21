@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.text.InputType;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -101,6 +102,7 @@ final class BackupSettings {
     private static int message(BackupJob job) {
         switch (job.result) {
             case LIMIT: return R.string.backup_limit;
+            case CREATE_FAILED: return R.string.backup_create_failed;
             case OUTPUT_FAILED: return R.string.backup_output_failed;
             case EXPORT_FAILED: return R.string.backup_export_failed;
             case NO_SPACE: return R.string.backup_space;
@@ -126,11 +128,12 @@ final class BackupSettings {
 
     private void pick(int request) {
         boolean create = request == CREATE;
-        Intent picker = new Intent(create ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType(create ? "application/octet-stream" : "*/*");
-        if (create) picker.putExtra(Intent.EXTRA_TITLE, "iPhone-" + System.currentTimeMillis() + ".age");
+        Intent picker = create ? new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                : new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         try { a.startActivityForResult(picker, request); }
-        catch (android.content.ActivityNotFoundException e) { notice(R.string.backup_picker_error); }
+        catch (android.content.ActivityNotFoundException e) {
+            notice(create ? R.string.backup_create_failed : R.string.backup_picker_error);
+        }
     }
 
     private void notice(int message) {
@@ -153,8 +156,9 @@ final class BackupSettings {
         if (result != Activity.RESULT_OK || data == null || !Device.PHONE.installed(a)
                 || Device.current(a) != Device.PHONE) return;
         Uri uri = data.getData();
-        if (uri == null || !"content".equals(uri.getScheme()) || IosFiles.AUTHORITY.equals(uri.getAuthority())) {
-            notice(R.string.backup_picker_error);
+        if (uri == null || !"content".equals(uri.getScheme()) || IosFiles.AUTHORITY.equals(uri.getAuthority())
+                || (request == CREATE && !DocumentsContract.isTreeUri(uri))) {
+            notice(request == CREATE ? R.string.backup_create_failed : R.string.backup_picker_error);
             return;
         }
         Action action = request == CREATE ? Action.EXPORT : request == CHECK ? Action.VERIFY : Action.RESTORE;
