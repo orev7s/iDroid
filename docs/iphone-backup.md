@@ -1,10 +1,24 @@
-# Testing offline iPhone Data backups
+# Testing iPhone backup and restore
 
-This experimental fwprep workflow copies a stopped guest's `private/var`, including its installation identity, into a passphrase-encrypted archive. It does not activate a restore or back up the rest of the firmware. Keep the original installation. A successful file round trip does not establish that the restored guest can boot or unlock its Keychain.
+Use a disposable iPhone installation. Save your work and keep an independent copy of anything important. The archive covers the guest’s `private/var`, including its installation identity. It excludes firmware, Android settings and files in external shared folders. A file round trip alone cannot establish that the restored guest can boot or unlock its Keychain.
 
-Use a disposable guest on a private Linux filesystem with user extended attributes. Shut down the guest and keep all boot, installation and preparation jobs stopped until the command exits. The CLI has no interlock with Android. Do not select an untrusted guest root or use bind mounts in it. The Android app does not expose these commands yet.
+## Android test on a matching build
+
+Use a separate test phone or Android user profile for an APK signed with a different key. **Do not uninstall your existing app to install a test APK.** Android can erase the only copy of your guest data when you uninstall.
+
+1. Prepare and boot an iPhone. Create a test document, save a photo, change a preference and install a disposable app. Record the phone model, Android version, iDroid commit and iOS build.
+2. Open **Settings → Device → Backup and restore**. Choose **Create backup**, select a location outside iDroid and enter a unique passphrase twice. This shuts down the guest. Keep Settings open until completion. Record the archive size and time. Discard any cancelled or failed export, including an empty document left by the picker.
+3. Choose **Verify backup**. A wrong passphrase or a truncated copy must fail. The original archive with the correct passphrase should pass. Verification checks archive integrity and build compatibility. It cannot predict available space or bootability.
+4. Boot again, edit the document and save it. Close any Android file managers using the guest. Cancel a restore during the transfer and confirm the edit survives. Then restore the trusted original. Allow space for both copies and extra filesystem overhead. Only a completed stage can be exchanged with the active volume.
+5. Boot twice. Check the original document, photo, preference and installed app. Record any login or Keychain failures. Choose **Switch data** and check the edited document again. The switch is reversible. Both directories stay on the device until you delete one.
+6. Only after confirming the active copy, try **Delete saved data**. This deletes the inactive copy. Deleting the iPhone system itself removes both local copies. Keep the encrypted archive outside the app.
+7. For a reinstall test, use another disposable instance with the same iOS build, prepare the firmware and boot once to establish a valid installation identity. Restore the archive and repeat the boot and content checks. Keep the original instance intact.
+
+The app queues work with the installer. Restore and switch require a filesystem supporting atomic directory exchange. An interrupted exchange leaves both directories in place. If Settings shows saved data after an interruption, inspect the active guest before switching or deleting anything. Staging uses a separate incoming directory that the next restore clears. Never import someone else’s archive.
 
 ## Host exercise
+
+The host export, verify and stage commands never activate a restored volume. Use a disposable guest on a private Linux filesystem with user extended attributes. Shut down the guest and keep all boot, installation and preparation jobs stopped until the command exits. The CLI has no interlock with Android. Do not select an untrusted guest root or use bind mounts in it.
 
 Build with `scripts/build-fwprep.sh host`. In Bash, point `guest` at a prepared root containing `System/Library/CoreServices/SystemVersion.plist` and `private/var`. Keep the output directory outside that root. The following example permits up to 32 GiB of logical file content. Allow additional space for filesystem overhead, metadata and the encrypted archive. Sparse files expand to their logical size.
 
@@ -24,7 +38,7 @@ run_backup export &&
 unset password
 ```
 
-Export creates a new file exclusively. Verification reads the entire stream and checks the firmware build, paths, entry types and byte budget. Stage repeats those checks and prints the new private directory on success. Its `data/` child contains **decrypted** personal files. Protect it and remove it after testing. No command replaces a live volume. A normal error removes partial output. A killed process or power loss can leave an incomplete archive or staging directory, so never use leftover files as a recovery source.
+Export creates a new file exclusively. Verification reads the entire stream and checks the firmware build, paths, entry types and byte budget. Stage repeats those checks and prints the new private directory on success. Its `data/` child contains **decrypted** personal files. Protect it and remove it after testing. The Android worker separately invokes an offline exchange for activation. A normal error removes partial output. A killed process or power loss can leave an incomplete archive or staging directory, so never use leftover files as a recovery source.
 
 ## Format and limits
 
