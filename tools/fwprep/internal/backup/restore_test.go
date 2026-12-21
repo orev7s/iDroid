@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package backup
+
+import (
+	"archive/tar"
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"filippo.io/age"
+	"golang.org/x/sys/unix"
+)
+
+func TestStage(t *testing.T) {
+	b := fixture(t)
+	want, err := Verify(bytes.NewReader(b), "24B156", testPassword, 12)
+	must(t, err)
+	parent := t.TempDir()
+	dir, got, err := Stage(bytes.NewReader(b), parent, "24B156", testPassword, 12)
+	must(t, err)
+	if got != want || got.Entries != 5 || got.Bytes != 12 {
+		t.Fatalf("stats %+v / %+v", got, want)
+	}
+	name := filepath.Join(dir, "data/mobile/note")
+	v, err := os.ReadFile(name)
+	must(t, err)
+	if string(v) != "private text" {
+		t.Fatal("content changed")
+	}
+	a, err := os.Stat(name)
+	must(t, err)
+	other, err := os.Stat(filepath.Join(dir, "data/mobile/other"))
+	must(t, err)
+	if !os.SameFile(a, other) || a.Mode().Perm() != 0600 {
+		t.Fatal("lost file metadata")
+	}
+	var mode [2]byte
+	n, err := unix.Getxattr(name, "user.idroid.mode", mode[:])
+	must(t, err)
+	if n != 2 || mode != [2]byte{0, 255} {
+		t.Fatal("lost guest mode")
+	}
+	dest, err := os.Readlink(filepath.Join(dir, "data/timezone"))
+	must(t, err)
+	if dest != "/usr/share/zoneinfo/UTC" {
+		t.Fatal("symlink changed")
+	}
+}
+
+func TestRejectArchive(t *testing.T) {
+	good := fixture(t)
+	corrupt := bytes.Clone(good)
+	corrupt[len(corrupt)-1] ^= 1
+	for _, c := range []struct {
+		name        string
+		data        []byte
+		build, pass string
+		limit       int64
+	}{
+		{"password", good, "24B156", "wrong", 12},
+		{"build", good, "other", testPassword, 12},
+		{"space", good, "24B156", testPassword, 11},
+		{"truncated", good[:len(good)-1], "24B156", testPassword, 12},
+		{"corrupt", corrupt, "24B156", testPassword, 12},
+		{"trailing", append(bytes.Clone(good), 0), "24B156", testPassword, 12},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := Verify(bytes.NewReader(c.data), c.build, c.pass, c.limit); err == nil {
+				t.Fatal("verified invalid archive")
+			}
+			parent := t.TempDir()
+			if _, _, err := Stage(bytes.NewReader(c.data), parent, c.build, c.pass, c.limit); err == nil {
+				t.Fatal("accepted invalid archive")
+			}
+			files, err := os.ReadDir(parent)
+			must(t, err)
+			if len(files) != 0 {
+				t.Fatal("partial output left behind")
+			}
+		})
+	}
+}
+
+func TestRejectUnsafePaths(t *testing.T) {
+	for _, h := range []*tar.Header{
+		{Name: "data/../outside", Typeflag: tar.TypeReg},
+		{Name: "/outside", Typeflag: tar.TypeReg},
+		{Name: "data/alias/file", Typeflag: tar.TypeReg},
+		{Name: "data/alias", Typeflag: tar.TypeDir},
+		{Name: "data/link", Typeflag: tar.TypeLink, Linkname: "data/alias"},
+		{Name: "data/file", Typeflag: tar.TypeReg, Xattrs: map[string]string{"security.test": "bad"}},
+	} {
+		var b bytes.Buffer
+		recipient, err := age.NewScryptRecipient(testPassword)
+		must(t, err)
+		recipient.SetWorkFactor(10)
+		stream, err := age.Encrypt(&b, recipient)
+		must(t, err)
+		w := tar.NewWriter(stream)
+		must(t, w.WriteHeader(&tar.Header{Name: manifest, Size: 1}))
+		_, err = w.Write([]byte("A"))
+		must(t, err)
+		must(t, w.WriteHeader(&tar.Header{Name: "data", Typeflag: tar.TypeDir}))
+		must(t, w.WriteHeader(&tar.Header{Name: "data/alias", Typeflag: tar.TypeSymlink, Linkname: ".."}))
+		must(t, w.WriteHeader(h))
+		must(t, w.Close())
+		must(t, stream.Close())
+		if _, err := Verify(&b, "A", testPassword, 100); err == nil {
+			t.Fatalf("accepted %+v", h)
+		}
+	}
+}
