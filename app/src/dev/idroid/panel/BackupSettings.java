@@ -104,6 +104,7 @@ final class BackupSettings {
             case OUTPUT_FAILED: return R.string.backup_output_failed;
             case EXPORT_FAILED: return R.string.backup_export_failed;
             case NO_SPACE: return R.string.backup_space;
+            case PENDING_SHARE: return R.string.backup_pending_share;
             case CANCELLED: return R.string.backup_cancelled;
             case SAVED: return R.string.backup_saved;
             case FAILED: return R.string.backup_failed;

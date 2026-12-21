@@ -57,6 +57,16 @@ final class InstallJobs {
         return lower.endsWith(".ipa") || lower.endsWith(".tipa");
     }
 
+    // Claimed sources live outside private/var, so they must finish on their own
+    // Data tree before restore or rollback can switch it. Called on the installer worker.
+    boolean hasPendingShares() {
+        if (Files.notExists(pendingShares.toPath(), LinkOption.NOFOLLOW_LINKS)) return false;
+        String[] names = pendingShares.list();
+        if (names == null) return true; // cannot establish that the queue is empty
+        for (String name : names) if (name.matches(SHARE_KEY)) return true;
+        return false;
+    }
+
     // Keep the original request outside the guest root until extraction has a durable outcome.
     // Assistant 11 sent a single install-UUID-filename file instead of a directory.
     File claimShare(String key) throws IOException {

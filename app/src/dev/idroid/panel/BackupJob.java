@@ -18,7 +18,7 @@ import java.util.Arrays;
 
 /** The installer worker owns one offline operation, independent of Settings recreation. */
 final class BackupJob {
-    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, SAVED, LIMIT, EXPORT_FAILED, OUTPUT_FAILED }
+    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, SAVED, LIMIT, EXPORT_FAILED, OUTPUT_FAILED }
     static volatile BackupJob current;
     final Action action;
     volatile Result result;
@@ -90,6 +90,10 @@ final class BackupJob {
         File base = folder(c), incoming = new File(base, "incoming"), saved = saved(c);
         if (cancelled || Device.current(c) != Device.PHONE || !Device.PHONE.installed(c))
             return Result.FAILED;
+        // No claimShare can race this check: shares and the entire backup run on
+        // the same installer worker. Do not power down the guest needed to finish it.
+        if ((action == Action.RESTORE || action == Action.SWAP)
+                && new InstallJobs(c.getFilesDir()).hasPendingShares()) return Result.PENDING_SHARE;
         if (action == Action.DISCARD) {
             commit();
             // Never offer a partially deleted tree for exchange.

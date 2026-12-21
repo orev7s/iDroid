@@ -11,6 +11,7 @@
     <string name="backup_restore_detail">Restore from a trusted file and keep the current data on this device</string>
     <string name="backup_local">Saved data on this device</string>
     <string name="backup_swap">Switch data</string>
+    <string name="backup_pending_share">Open the current iPhone and let the pending shared app finish installing before restoring or switching data.</string>
     <string name="backup_swap_detail">Exchange the active and saved iPhone data. Switch again to undo.</string>
     <string name="backup_discard">Delete saved data</string>
     <string name="backup_discard_detail">Free storage so you can restore another backup</string>
