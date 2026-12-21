@@ -21,7 +21,7 @@ import java.util.Arrays;
 
 /** The installer worker owns one offline operation, independent of Settings recreation. */
 final class BackupJob {
-    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, SAVED, LIMIT, EXPORT_FAILED, CREATE_FAILED, OUTPUT_FAILED }
+    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, SAVED, HARD_LINK, LIMIT, EXPORT_FAILED, CREATE_FAILED, OUTPUT_FAILED }
     static volatile BackupJob current;
     final Action action;
     volatile Result result;
@@ -197,6 +197,7 @@ final class BackupJob {
                 }
                 if (status != 0) {
                     if (status == 20) failure = Result.LIMIT;
+                    else if (status == 21) failure = Result.HARD_LINK;
                     else if (exporting) failure = Result.EXPORT_FAILED;
                     throw new IOException();
                 }

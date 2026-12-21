@@ -103,6 +103,7 @@ final class BackupSettings {
         switch (job.result) {
             case LIMIT: return R.string.backup_limit;
             case CREATE_FAILED: return R.string.backup_create_failed;
+            case HARD_LINK: return R.string.backup_hard_link;
             case OUTPUT_FAILED: return R.string.backup_output_failed;
             case EXPORT_FAILED: return R.string.backup_export_failed;
             case NO_SPACE: return R.string.backup_space;

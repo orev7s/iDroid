@@ -30,6 +30,7 @@ const (
 type memberBudget struct{ entries, names int }
 
 var ErrFormatLimit = errors.New("backup exceeds archive limits")
+var ErrHardLink = errors.New("restore destination does not permit hard links")
 
 func (b *memberBudget) add(name string) error {
 	if b.entries >= maxEntries || len(name) > maxNames-b.names || len(name) > 4095 || !fs.ValidPath(name) {
@@ -158,7 +159,7 @@ func readArchive(src io.Reader, build, password string, limit int64, root *os.Ro
 		case tar.TypeSymlink:
 			err = root.Symlink(h.Linkname, h.Name)
 		case tar.TypeLink:
-			err = root.Link(h.Linkname, h.Name)
+			err = stageHardLink(root, h.Linkname, h.Name)
 		case tar.TypeDir:
 			if err = root.Mkdir(h.Name, 0700); err == nil {
 				err = writeEntry(root, h, r)
@@ -186,6 +187,15 @@ func readArchive(src io.Reader, build, password string, limit int64, root *os.Ro
 		}
 	}
 	return stats, nil
+}
+
+func stageHardLink(root *os.Root, target, name string) error {
+	err := root.Link(target, name)
+	if errors.Is(err, fs.ErrPermission) || errors.Is(err, unix.EOPNOTSUPP) {
+		// Do not substitute a copy: guest writes must still reach both names.
+		return fmt.Errorf("%w: %w", ErrHardLink, err)
+	}
+	return err
 }
 
 func writeEntry(root *os.Root, h *tar.Header, r io.Reader) (err error) {

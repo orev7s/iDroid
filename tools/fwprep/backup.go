@@ -21,6 +21,9 @@ func backupExitCode(err error) int {
 	if errors.Is(err, backup.ErrFormatLimit) {
 		return 20
 	}
+	if errors.Is(err, backup.ErrHardLink) {
+		return 21
+	}
 	return 1
 }
 

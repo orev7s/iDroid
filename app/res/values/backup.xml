@@ -34,6 +34,7 @@
     <string name="backup_deleted">Saved data deleted.</string>
     <string name="backup_failed">Could not complete the operation. Check the file, passphrase, iOS build and available storage. Discard any unfinished export.</string>
     <string name="backup_cancelled">Cancelled. Discard any unfinished export.</string>
+    <string name="backup_hard_link">This device could not create the hard links required by this backup. Your current iPhone data was not replaced.</string>
     <string name="backup_space">Free more internal storage before restoring.</string>
     <string name="backup_saved">Could not switch data. The inactive copy is still saved. Check that the build matches and both copies have a valid iPhone identity.</string>
     <string name="backup_free">%1$s available internally. Restoring needs room for a second copy of the iPhone data.</string>

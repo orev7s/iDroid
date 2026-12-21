@@ -5,6 +5,7 @@ package backup
 import (
 	"archive/tar"
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,6 +47,28 @@ func TestStage(t *testing.T) {
 	must(t, err)
 	if dest != "/usr/share/zoneinfo/UTC" {
 		t.Fatal("symlink changed")
+	}
+}
+
+func TestStageHardLinkFailure(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	must(t, err)
+	defer root.Close()
+	must(t, root.WriteFile("note", nil, 0600))
+	// An unrelated link error must not get the device-policy diagnostic.
+	if err := stageHardLink(root, "note", "note"); !errors.Is(err, os.ErrExist) || errors.Is(err, ErrHardLink) {
+		t.Fatalf("existing destination: %v", err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only directory")
+	}
+	must(t, root.Mkdir("readonly", 0500))
+	err = stageHardLink(root, "note", "readonly/alias")
+	if !errors.Is(err, ErrHardLink) || !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("denied hard link: %v", err)
+	}
+	if _, err = root.Lstat("readonly/alias"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected alias: %v", err)
 	}
 }
 
