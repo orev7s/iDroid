@@ -73,7 +73,7 @@ final class Kernel {
 
     /** Boots iOS unless it is running already (from this or an earlier app process). */
     static synchronized State boot(Context c) {
-        if (shuttingDown) return State.FAILED;
+        if (shuttingDown || BackupJob.busy()) return State.FAILED;
         return boot(c, false);
     }
 
@@ -93,7 +93,7 @@ final class Kernel {
     }
 
     static synchronized State safeBoot(Context c) throws IOException {
-        if (shuttingDown) return State.FAILED;
+        if (shuttingDown || BackupJob.busy()) return State.FAILED;
         if (Device.current(c) != Device.PHONE || !hasFirmware(c) || Setup.needed(c))
             throw new IOException(c.getString(R.string.safe_setup));
         if (DownloadService.running())
@@ -504,6 +504,7 @@ final class Kernel {
      * never takes the old one's last moments for the new one running.
      */
     static synchronized void switchTo(Context c, Device d) {
+        if (BackupJob.busy() && d != Device.PHONE) return;
         synchronized (bootLock) { ++generation; }  // retire even a watcher without a Process
         BackgroundService.stop();
         WifiLink.stop();
@@ -566,7 +567,8 @@ final class Kernel {
         GuestFiles.cancelAppCryptexBackfill(new File(home, "root"));
         trash.mkdirs();
         boolean moved = true;
-        for (String name : new String[] {"root", "root.new", "firmware", "pending-shares", "mac-apps.new"}) {
+        for (String name : new String[] {"root", "root.new", "firmware", "pending-shares", "mac-apps.new", "iphone-backup"}) {
+            if (d != Device.PHONE && name.equals("iphone-backup")) continue;
             if (d != Device.MAC && name.equals("mac-apps.new")) continue;
             File f = new File(home, name);
             if (!f.exists()) continue;

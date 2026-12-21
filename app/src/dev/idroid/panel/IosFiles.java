@@ -109,7 +109,7 @@ public final class IosFiles extends DocumentsProvider {
     private File base(String root) {
         if (MAC_DOWNLOADS.equals(root)) return macDownloads(getContext());
         Device d = iosDevice(root);
-        if (d == null) return null;
+        if (d == null || (d == Device.PHONE && BackupJob.busy())) return null;
         String kind = root.substring(root.indexOf('.') + 1);
         if (FILES.equals(kind)) return localStorage(getContext(), d);
         if (MOBILE.equals(kind)) return mobile(getContext(), d);
