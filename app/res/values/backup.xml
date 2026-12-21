@@ -1,0 +1,39 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="backup_title">Backup and restore</string>
+    <string name="backup_summary">Save or restore encrypted iPhone data</string>
+    <string name="backup_intro">Experimental. Keep a second copy of important files. Backups include iPhone data and installed apps, but not firmware or Android settings. Recovery of Keychain items is untested.</string>
+    <string name="backup_export">Create backup</string>
+    <string name="backup_export_detail">Save an encrypted file outside iDroid</string>
+    <string name="backup_verify">Verify backup</string>
+    <string name="backup_verify_detail">Check the passphrase, file integrity and iOS build without changing data</string>
+    <string name="backup_restore">Restore backup</string>
+    <string name="backup_restore_detail">Restore from a trusted file and keep the current data on this device</string>
+    <string name="backup_local">Saved data on this device</string>
+    <string name="backup_swap">Switch data</string>
+    <string name="backup_swap_detail">Exchange the active and saved iPhone data. Switch again to undo.</string>
+    <string name="backup_discard">Delete saved data</string>
+    <string name="backup_discard_detail">Free storage so you can restore another backup</string>
+    <string name="backup_discard_warning">Permanently delete the inactive copy? You will lose the option to switch back. The active iPhone and exported files stay unchanged.</string>
+    <string name="backup_swap_warning">This shuts down iOS and swaps the two copies. Unsaved changes in running apps may be lost.</string>
+    <string name="backup_export_warning">This shuts down iOS. Save your work first. Choose a unique passphrase of at least 12 characters. If you forget it, the backup cannot be recovered.</string>
+    <string name="backup_restore_warning">Only restore your own trusted backup. This shuts down iOS and replaces the active data after verification. The previous data stays in iDroid until you delete it or remove the system.</string>
+    <string name="backup_verify_prompt">Enter the passphrase used when creating the backup.</string>
+    <string name="backup_password">Passphrase</string>
+    <string name="backup_confirm">Repeat passphrase</string>
+    <string name="backup_invalid">Use at least 12 characters and enter the same passphrase twice.</string>
+    <string name="backup_required">Enter a single line of text.</string>
+    <string name="backup_progress">%1$s transferred. Keep Settings open until this finishes.</string>
+    <string name="backup_finishing">Finishing…</string>
+    <string name="backup_busy">Finish the current operation and check that the iPhone is selected.</string>
+    <string name="backup_picker_error">Choose a file outside iDroid with the Android file picker.</string>
+    <string name="backup_exported">Backup created. Verify the file before relying on it.</string>
+    <string name="backup_verified">The archive passed verification for this iOS build.</string>
+    <string name="backup_restored">Data switched. Open iDroid to start iOS. You can switch back here.</string>
+    <string name="backup_deleted">Saved data deleted.</string>
+    <string name="backup_failed">Could not complete the operation. Check the file, passphrase, iOS build and available storage. Discard any unfinished export.</string>
+    <string name="backup_cancelled">Cancelled. Discard any unfinished export.</string>
+    <string name="backup_space">Free more internal storage before restoring.</string>
+    <string name="backup_saved">Could not switch data. The inactive copy is still saved. Check that the build matches and both copies have a valid iPhone identity.</string>
+    <string name="backup_free">%1$s available internally. Restoring needs room for a second copy of the iPhone data.</string>
+</resources>
