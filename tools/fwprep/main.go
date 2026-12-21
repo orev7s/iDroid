@@ -73,7 +73,9 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fwprep:", err)
-		fmt.Println("error", err)
+		if os.Args[1] != "backup" {
+			fmt.Println("error", err)
+		}
 		os.Exit(1)
 	}
 }
@@ -92,7 +94,7 @@ func usage() {
        fwprep backup export -root DIR -archive NEW_FILE
        fwprep backup verify -root DIR -archive FILE -max-bytes N
        fwprep backup stage -root DIR -archive FILE -max-bytes N -parent DIR
-         (offline only, passphrase on stdin)
+         (offline only, passphrase line on stdin, -archive - for a pipe)
        fwprep data -root DIR -ikernel PATH [-lockscreen] [-island-fill yes|no|keep]
        fwprep job -root DIR [-packages] [-island-fill yes|no]
        fwprep locale -root DIR [-locale L] [-languages A,B] [-hour24 yes|no] [-dark yes|no]

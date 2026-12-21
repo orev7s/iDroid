@@ -53,6 +53,11 @@ func backupCmd(args []string) error {
 	if info.Mode()&os.ModeCharDevice != 0 {
 		return errors.New("pipe the passphrase on stdin instead of typing it visibly")
 	}
+	if os.Getenv("FWPREP_PARENT") != "" {
+		if err := endWithParent(); err != nil {
+			return err
+		}
+	}
 	return runBackup(args[0], *root, *archive, *parent, *limit, os.Stdin)
 }
 
@@ -106,19 +111,21 @@ func runBackup(action, root, archive, parent string, limit int64, stdin io.Reade
 		return errors.New("missing firmware build")
 	}
 	const maxLine = 4096
-	line, err := bufio.NewReader(io.LimitReader(stdin, maxLine+1)).ReadString('\n')
-	if len(line) > maxLine {
+	// Keep bytes read ahead from the archive when stdin carries both.
+	input := bufio.NewReaderSize(stdin, maxLine+1)
+	raw, err := input.ReadSlice('\n')
+	if len(raw) > maxLine {
 		return errors.New("passphrase line too long")
 	}
 	if err != nil && err != io.EOF {
 		return err
 	}
-	password := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+	password := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
 	if password == "" {
 		return errors.New("empty backup passphrase")
 	}
 	if action == "export" {
-		if err := outsideGuest(root, filepath.Dir(archive)); err != nil {
+		if err := outsideGuest(root, filepath.Dir(archive)); archive != "-" && err != nil {
 			return err
 		}
 		data, err := guest.OpenRoot("private/var")
@@ -126,6 +133,9 @@ func runBackup(action, root, archive, parent string, limit int64, stdin io.Reade
 			return err
 		}
 		defer data.Close()
+		if archive == "-" {
+			return backup.Export(os.Stdout, data, build, password)
+		}
 		f, err := os.OpenFile(archive, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			return err
@@ -139,23 +149,27 @@ func runBackup(action, root, archive, parent string, limit int64, stdin io.Reade
 		}
 		return nil
 	}
-	f, err := os.Open(archive)
-	if err != nil {
-		return err
+	var src io.Reader = input
+	if archive != "-" {
+		f, err := os.Open(archive)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		src = f
 	}
-	defer f.Close()
 	var stats backup.Stats
 	if action == "stage" {
 		if err := outsideGuest(root, parent); err != nil {
 			return err
 		}
 		var dir string
-		dir, stats, err = backup.Stage(f, parent, build, password, limit)
+		dir, stats, err = backup.Stage(src, parent, build, password, limit)
 		if err == nil {
 			fmt.Println("staged", dir)
 		}
 	} else {
-		stats, err = backup.Verify(f, build, password, limit)
+		stats, err = backup.Verify(src, build, password, limit)
 	}
 	if err == nil {
 		fmt.Printf("entries %d bytes %d\n", stats.Entries, stats.Bytes)
