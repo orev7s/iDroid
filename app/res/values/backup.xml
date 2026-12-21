@@ -2,7 +2,7 @@
 <resources>
     <string name="backup_title">Backup and restore</string>
     <string name="backup_summary">Save or restore encrypted iPhone data</string>
-    <string name="backup_intro">Experimental. Keep a second copy of important files. Backups include iPhone data and installed apps, but not firmware or Android settings. Recovery of Keychain items is untested.</string>
+    <string name="backup_intro">Experimental. Keep a second copy of important files. Backups include iPhone data and installed apps, but not firmware or Android settings. Keychain items tied to this installation cannot be recovered from the backup alone on a fresh installation. Their recovery on this installation is untested.</string>
     <string name="backup_export">Create backup</string>
     <string name="backup_export_detail">Choose a folder for a new encrypted backup file</string>
     <string name="backup_verify">Verify backup</string>

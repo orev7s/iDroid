@@ -1,6 +1,6 @@
 # Testing iPhone backup and restore
 
-Use a disposable iPhone installation. Save your work and keep an independent copy of anything important. The archive covers the guest’s `private/var`, including its installation identity. It excludes firmware, Android settings and files in external shared folders. A file round trip alone cannot establish that the restored guest can boot or unlock its Keychain.
+Use a disposable iPhone installation. Save your work and keep an independent copy of anything important. The archive covers the guest’s `private/var`, including its installation identity. It excludes firmware, Android settings and files in external shared folders. Keychain items tied to the original iDroid installation cannot be recovered from this archive alone on a fresh installation. Rolling back on the same installation does not replace that installation-specific state, but recovery of individual items is untested. A file round trip alone does not establish bootability.
 
 ## Android test on a matching build
 
