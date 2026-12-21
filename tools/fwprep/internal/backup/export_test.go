@@ -78,3 +78,12 @@ func TestExport(t *testing.T) {
 		t.Fatalf("unexpected tail: %v", err)
 	}
 }
+
+func TestMemberBudget(t *testing.T) {
+	for _, b := range []memberBudget{{entries: maxEntries - 1}, {names: maxNames - len("data")}} {
+		must(t, b.add("data"))
+		if err := b.add("data/x"); err != ErrFormatLimit {
+			t.Fatalf("budget %+v: %v", b, err)
+		}
+	}
+}

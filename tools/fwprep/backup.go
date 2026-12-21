@@ -16,6 +16,14 @@ import (
 	"idroid/tools/fwprep/internal/backup"
 )
 
+// Only send a category to BackupJob. Stderr may contain personal filenames.
+func backupExitCode(err error) int {
+	if errors.Is(err, backup.ErrFormatLimit) {
+		return 20
+	}
+	return 1
+}
+
 func backupCmd(args []string) error {
 	if len(args) == 0 {
 		return errors.New("expected backup export, verify or stage")

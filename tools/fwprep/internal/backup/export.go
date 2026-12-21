@@ -50,6 +50,7 @@ func writeArchive(dst io.Writer, data *os.Root, build string, recipient age.Reci
 	links := make(map[inode]string)
 	// Linux limits each list and value to 64 KiB. Reuse scratch space for
 	// every inode, including the many small files without guest metadata.
+	var budget memberBudget
 	var names, value [65536]byte
 	err = fs.WalkDir(data.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -81,6 +82,9 @@ func writeArchive(dst io.Writer, data *os.Root, build string, recipient age.Reci
 		h.Name = "data"
 		if name != "." {
 			h.Name += "/" + name
+		}
+		if err := budget.add(h.Name); err != nil {
+			return err
 		}
 		h.Format = tar.FormatPAX
 		// Guest ownership lives in user.idroid.owner, never in the Android UID.

@@ -66,7 +66,7 @@ final class BackupSettings {
             return;
         }
         if (job != null)
-            ui.text(body, a.getText(message(job)), 16,
+            ui.text(body, a.getString(message(job), Setup.bytes(job.bytes)), 16,
                     job.result == BackupJob.Result.DONE ? ui.ok : ui.warn, 12);
         ui.paragraph(body, a.getText(R.string.backup_intro));
         LinearLayout group = ui.card(body, null);
@@ -100,6 +100,9 @@ final class BackupSettings {
 
     private static int message(BackupJob job) {
         switch (job.result) {
+            case LIMIT: return R.string.backup_limit;
+            case OUTPUT_FAILED: return R.string.backup_output_failed;
+            case EXPORT_FAILED: return R.string.backup_export_failed;
             case NO_SPACE: return R.string.backup_space;
             case CANCELLED: return R.string.backup_cancelled;
             case SAVED: return R.string.backup_saved;

@@ -17,7 +17,7 @@ import java.util.Arrays;
 /** The installer worker owns one offline operation, independent of Settings recreation. */
 final class BackupJob {
     enum Action { EXPORT, VERIFY, RESTORE, SWAP, DISCARD }
-    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, SAVED }
+    enum Result { DONE, FAILED, CANCELLED, NO_SPACE, SAVED, LIMIT, EXPORT_FAILED, OUTPUT_FAILED }
     static volatile BackupJob current;
     final Action action;
     volatile Result result;
@@ -25,6 +25,7 @@ final class BackupJob {
     volatile boolean finishing;
     private volatile boolean cancelled;
     private volatile Process child;
+    private Result failure = Result.FAILED;
     private volatile Closeable document;
     private final CancellationSignal signal = new CancellationSignal();
 
@@ -54,6 +55,7 @@ final class BackupJob {
                 outcome = job.run(app, uri, password);
             } catch (IOException | RuntimeException e) {
                 // Neither the provider URI nor guest paths belong in shared logs.
+                outcome = job.failure;
             } finally {
                 Arrays.fill(password, (byte) 0);
                 job.result = job.cancelled ? Result.CANCELLED : outcome;
@@ -144,12 +146,14 @@ final class BackupJob {
 
     private void transfer(Context c, ProcessBuilder command, Uri uri, byte[] password, boolean exporting)
             throws IOException {
+        if (exporting) failure = Result.OUTPUT_FAILED;
         android.os.ParcelFileDescriptor fd = c.getContentResolver()
                 .openFileDescriptor(uri, exporting ? "wt" : "r", signal);
         if (fd == null) throw new IOException();
         try (android.os.ParcelFileDescriptor opened = fd) {
             document = fd;
             if (cancelled) throw new IOException();
+            if (exporting) failure = Result.EXPORT_FAILED;
             Process p = child = command.start();
             try (InputStream stdout = p.getInputStream(); OutputStream stdin = p.getOutputStream()) {
                 if (cancelled) throw new IOException();
@@ -158,6 +162,7 @@ final class BackupJob {
                 Arrays.fill(password, (byte) 0);
                 if (exporting) {
                     stdin.close();
+                    failure = Result.OUTPUT_FAILED;
                     try (OutputStream out = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fd)) {
                         copy(stdout, out);
                     }
@@ -169,7 +174,12 @@ final class BackupJob {
                     // Only the staged path and counts are printed.
                     while (stdout.read() != -1) { }
                 }
-                if (waitFor(p) != 0) throw new IOException();
+                int status = waitFor(p);
+                if (status != 0) {
+                    if (status == 20) failure = Result.LIMIT;
+                    else if (exporting) failure = Result.EXPORT_FAILED;
+                    throw new IOException();
+                }
             } finally {
                 if (p.isAlive()) { p.destroyForcibly(); waitFor(p); }
                 child = null;

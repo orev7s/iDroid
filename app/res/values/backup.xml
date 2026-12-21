@@ -36,4 +36,7 @@
     <string name="backup_space">Free more internal storage before restoring.</string>
     <string name="backup_saved">Could not switch data. The inactive copy is still saved. Check that the build matches and both copies have a valid iPhone identity.</string>
     <string name="backup_free">%1$s available internally. Restoring needs room for a second copy of the iPhone data.</string>
+    <string name="backup_limit">The file count or file paths exceed the archive format limits. Discard any unfinished export.</string>
+    <string name="backup_output_failed">Could not save the backup after %1$s. Check the destination and its available space. Discard the incomplete file.</string>
+    <string name="backup_export_failed">The backup worker stopped after %1$s. Keep your original iPhone data and discard the incomplete file.</string>
 </resources>

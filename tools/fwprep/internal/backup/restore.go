@@ -25,6 +25,21 @@ const (
 	maxNames   = 128 << 20
 )
 
+// Enforce the same format budget on both sides, before writing or
+// consuming the entry. The manifest is outside the Data tree.
+type memberBudget struct{ entries, names int }
+
+var ErrFormatLimit = errors.New("backup exceeds archive limits")
+
+func (b *memberBudget) add(name string) error {
+	if b.entries >= maxEntries || len(name) > maxNames-b.names || len(name) > 4095 || !fs.ValidPath(name) {
+		return ErrFormatLimit
+	}
+	b.entries++
+	b.names += len(name)
+	return nil
+}
+
 type Stats struct {
 	Entries int
 	Bytes   int64
@@ -90,7 +105,7 @@ func readArchive(src io.Reader, build, password string, limit int64, root *os.Ro
 	// symlinks may be absolute, but never serve as extraction paths.
 	seen := make(map[string]byte)
 	var dirs []dirMeta
-	names := 0
+	var budget memberBudget
 	for {
 		h, err := r.Next()
 		if err == io.EOF {
@@ -99,11 +114,13 @@ func readArchive(src io.Reader, build, password string, limit int64, root *os.Ro
 		if err != nil {
 			return stats, err
 		}
-		names += len(h.Name)
-		if len(seen) >= maxEntries || names > maxNames || h.Size < 0 || h.Size > limit-stats.Bytes {
+		if err := budget.add(h.Name); err != nil {
+			return stats, err
+		}
+		if h.Size < 0 || h.Size > limit-stats.Bytes {
 			return stats, errors.New("backup exceeds restore limits")
 		}
-		if !fs.ValidPath(h.Name) || len(h.Name) > 4095 || seen[h.Name] != 0 ||
+		if seen[h.Name] != 0 ||
 			(h.Name == "data" && h.Typeflag != tar.TypeDir) || (h.Name != "data" && seen[path.Dir(h.Name)] != tar.TypeDir) {
 			return stats, fmt.Errorf("invalid backup path %q", h.Name)
 		}

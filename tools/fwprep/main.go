@@ -73,9 +73,10 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fwprep:", err)
-		if os.Args[1] != "backup" {
-			fmt.Println("error", err)
+		if os.Args[1] == "backup" {
+			os.Exit(backupExitCode(err))
 		}
+		fmt.Println("error", err)
 		os.Exit(1)
 	}
 }
