@@ -51,7 +51,7 @@ public final class IosFiles extends DocumentsProvider {
     private static final String FILES = "files", MOBILE = "mobile";
     private static final String DOWNLOADS = "downloads";
     static final String MAC_DOWNLOADS = rootId(Device.MAC, DOWNLOADS);
-    // Root ids: DEVICE.KIND, as "phone.files"; document ids: ROOT:PATH, as "phone.files:Notes/a.txt".
+    // Stable picker root: DEVICE.KIND. A restored iPhone scopes its document root to its Data copy.
     private static final Device[] IOS_DEVICES = iosDevices();
 
     private static Device[] iosDevices() {
@@ -106,11 +106,25 @@ public final class IosFiles extends DocumentsProvider {
         return IosFileTree.macDownloads(c.getFilesDir(), Device.MAC.home(c));
     }
 
+    private static String unscoped(String root) {
+        int at = root.indexOf('@');
+        return at < 0 ? root : root.substring(0, at);
+    }
+
+    // Only phone document IDs are scoped. Picker root IDs stay stable across switches.
+    private String documentRoot(Device device, String root) {
+        if (device != Device.PHONE) return root;
+        try { return root + BackupJob.documentSuffix(getContext()); }
+        catch (IOException e) { return null; } // unknown copy: never fall back to old grants
+    }
+
     private File base(String root) {
         if (MAC_DOWNLOADS.equals(root)) return macDownloads(getContext());
         Device d = iosDevice(root);
         if (d == null || (d == Device.PHONE && BackupJob.busy())) return null;
-        String kind = root.substring(root.indexOf('.') + 1);
+        String pickerRoot = unscoped(root);
+        if (!root.equals(documentRoot(d, pickerRoot))) return null;
+        String kind = pickerRoot.substring(pickerRoot.indexOf('.') + 1);
         if (FILES.equals(kind)) return localStorage(getContext(), d);
         if (MOBILE.equals(kind)) return mobile(getContext(), d);
         return null;
@@ -189,10 +203,12 @@ public final class IosFiles extends DocumentsProvider {
     private void addRoot(MatrixCursor c, Device d, String kind, int title, int summary, File dir) {
         if (!dir.isDirectory()) return;
         String id = rootId(d, kind);
+        String documentRoot = documentRoot(d, id);
+        if (documentRoot == null) return;
         Context text = AppLanguage.wrap(getContext());
         MatrixCursor.RowBuilder row = c.newRow();
         row.add(Root.COLUMN_ROOT_ID, id);
-        row.add(Root.COLUMN_DOCUMENT_ID, id + ":");
+        row.add(Root.COLUMN_DOCUMENT_ID, documentRoot + ":");
         row.add(Root.COLUMN_TITLE, d.words(text.getString(title)).toString());
         row.add(Root.COLUMN_SUMMARY, d.words(text.getString(summary)).toString());
         row.add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE | Root.FLAG_LOCAL_ONLY | Root.FLAG_SUPPORTS_IS_CHILD);
@@ -203,27 +219,31 @@ public final class IosFiles extends DocumentsProvider {
 
     @Override
     public Cursor queryDocument(String id, String[] projection) throws FileNotFoundException {
-        MatrixCursor c = new MatrixCursor(projection != null ? projection : DOCUMENT_COLUMNS);
-        File f = file(id);
-        if (!f.exists()) throw new FileNotFoundException(id);
-        addDocument(c, id, f);
-        return c;
+        try (BackupAccess.Writer access = admit(id)) {
+            MatrixCursor c = new MatrixCursor(projection != null ? projection : DOCUMENT_COLUMNS);
+            File f = file(id);
+            if (!f.exists()) throw new FileNotFoundException(id);
+            addDocument(c, id, f);
+            return c;
+        }
     }
 
     @Override
     public Cursor queryChildDocuments(String parentId, String[] projection, String sortOrder)
             throws FileNotFoundException {
-        MatrixCursor c = new MatrixCursor(projection != null ? projection : DOCUMENT_COLUMNS);
-        // The root is found once for the listing, not once a child (the Files app's storage is a search).
-        int colon = parentId.indexOf(':');
-        File base = colon < 0 ? null : base(parentId.substring(0, colon));
-        if (base == null) throw new FileNotFoundException("no root for " + parentId);
-        for (File f : IosFileTree.listChildren(base, parentId.substring(colon + 1), parentId)) {
-            addDocument(c, id(parentId, f.getName()), f);
+        try (BackupAccess.Writer access = admit(parentId)) {
+            MatrixCursor c = new MatrixCursor(projection != null ? projection : DOCUMENT_COLUMNS);
+            // The root is found once for the listing, not once a child (the Files app's storage is a search).
+            int colon = parentId.indexOf(':');
+            File base = colon < 0 ? null : base(parentId.substring(0, colon));
+            if (base == null) throw new FileNotFoundException("no root for " + parentId);
+            for (File f : IosFileTree.listChildren(base, parentId.substring(colon + 1), parentId)) {
+                addDocument(c, id(parentId, f.getName()), f);
+            }
+            c.setNotificationUri(getContext().getContentResolver(),
+                    DocumentsContract.buildChildDocumentsUri(AUTHORITY, parentId));
+            return c;
         }
-        c.setNotificationUri(getContext().getContentResolver(),
-                DocumentsContract.buildChildDocumentsUri(AUTHORITY, parentId));
-        return c;
     }
 
     private void addDocument(MatrixCursor c, String id, File f) {
@@ -251,7 +271,7 @@ public final class IosFiles extends DocumentsProvider {
             } else {
                 Device d = iosDevice(root);
                 name = (d != null ? d : Device.PHONE).words(text.getString(
-                        root.endsWith("." + FILES) ? R.string.files_root_files : R.string.files_root_mobile)).toString();
+                        unscoped(root).endsWith("." + FILES) ? R.string.files_root_files : R.string.files_root_mobile)).toString();
             }
         }
         row.add(Document.COLUMN_DISPLAY_NAME, name);
@@ -274,34 +294,38 @@ public final class IosFiles extends DocumentsProvider {
 
     @Override
     public String getDocumentType(String id) throws FileNotFoundException {
-        File f = file(id);
-        return mime(f, f.isDirectory());
+        try (BackupAccess.Writer access = admit(id)) {
+            File f = file(id);
+            return mime(f, f.isDirectory());
+        }
     }
 
     // Files rebuilds its navigation stack even for ACTION_VIEW of a root
     // directory. Without this it can silently show Android Downloads.
     @Override
     public DocumentsContract.Path findDocumentPath(String parentId, String id) throws FileNotFoundException {
-        if (!file(id).exists()) throw new FileNotFoundException(id);
-        if (parentId != null && !parentId.equals(id) && !isChildDocument(parentId, id))
-            throw new FileNotFoundException(id);
-        String rootId = root(id);
-        String top = parentId == null ? rootId + ":" : parentId;
-        ArrayList<String> path = new ArrayList<>();
-        for (String part = id; ; part = parent(part)) {
-            path.add(part);
-            if (part.equals(top)) break;
-            if (part.equals(rootId + ":")) throw new FileNotFoundException(id);
+        try (BackupAccess.Writer access = admit(id)) {
+            if (!file(id).exists()) throw new FileNotFoundException(id);
+            if (parentId != null && !parentId.equals(id) && !isChildDocument(parentId, id))
+                throw new FileNotFoundException(id);
+            String rootId = root(id);
+            String top = parentId == null ? rootId + ":" : parentId;
+            ArrayList<String> path = new ArrayList<>();
+            for (String part = id; ; part = parent(part)) {
+                path.add(part);
+                if (part.equals(top)) break;
+                if (part.equals(rootId + ":")) throw new FileNotFoundException(id);
+            }
+            java.util.Collections.reverse(path);
+            // A tree grant must not disclose the root or any parent above it.
+            return new DocumentsContract.Path(parentId == null ? unscoped(rootId) : null, path);
         }
-        java.util.Collections.reverse(path);
-        // A tree grant must not disclose the root or any parent above it.
-        return new DocumentsContract.Path(parentId == null ? rootId : null, path);
     }
 
     @Override
     public boolean isChildDocument(String parentId, String id) {
         if (!root(parentId).equals(root(id))) return false;
-        try {
+        try (BackupAccess.Writer access = admit(id)) {
             String p = file(parentId).getCanonicalPath(), c = file(id).getCanonicalPath();
             return c.startsWith(p + File.separator);
         } catch (IOException e) {
@@ -314,7 +338,10 @@ public final class IosFiles extends DocumentsProvider {
             throws FileNotFoundException {
         int access = ParcelFileDescriptor.parseMode(mode);
         boolean write = (access & ParcelFileDescriptor.MODE_WRITE_ONLY) != 0;
-        BackupAccess.Writer writer = write ? admit(id) : null;
+        // A read-only fd pins its inode once open. Protect resolution through open,
+        // not the lifetime of a reader, so an old grant never opens the other copy.
+        if (!write) try (BackupAccess.Writer read = admit(id)) { return open(id, access, null); }
+        BackupAccess.Writer writer = admit(id);
         try {
             return open(id, access, writer);
         } catch (FileNotFoundException | RuntimeException e) {
@@ -323,6 +350,7 @@ public final class IosFiles extends DocumentsProvider {
         }
     }
 
+    // Reads hold admission only while resolving/querying/opening. A writable fd holds it until close.
     private BackupAccess.Writer admit(String id) throws FileNotFoundException {
         if (iosDevice(root(id)) != Device.PHONE) return null;
         BackupAccess.Writer writer = BackupAccess.phone.write();
@@ -415,9 +443,11 @@ public final class IosFiles extends DocumentsProvider {
     @Override
     public AssetFileDescriptor openDocumentThumbnail(String id, Point size, CancellationSignal signal)
             throws FileNotFoundException {
-        // The picture itself: Android's Files app scales it.
-        ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file(id), ParcelFileDescriptor.MODE_READ_ONLY);
-        return new AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH);
+        try (BackupAccess.Writer access = admit(id)) {
+            // The picture itself: Android's Files app scales it.
+            ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file(id), ParcelFileDescriptor.MODE_READ_ONLY);
+            return new AssetFileDescriptor(pfd, 0, AssetFileDescriptor.UNKNOWN_LENGTH);
+        }
     }
 
     @Override

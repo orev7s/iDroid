@@ -133,8 +133,9 @@ final class BackupJob {
             commit();
             if (action != Action.RESTORE) return Result.DONE;
             File[] stages = incoming.listFiles();
-            if (stages == null || stages.length != 1 || saved.exists() || !stages[0].renameTo(saved))
-                return Result.FAILED;
+            if (stages == null || stages.length != 1 || saved.exists()) return Result.FAILED;
+            prepareVolumes(c, stages[0], true);
+            if (!stages[0].renameTo(saved)) return Result.FAILED;
             return exchange(c);
         } finally {
             if (action == Action.RESTORE) FirmwareInstall.deleteTree(incoming);
@@ -149,7 +150,30 @@ final class BackupJob {
         return b;
     }
 
+    private static long inode(File dir) throws IOException {
+        try {
+            android.system.StructStat st = android.system.Os.lstat(dir.getPath());
+            if (!android.system.OsConstants.S_ISDIR(st.st_mode)) throw new IOException("Not a Data directory");
+            return st.st_ino;
+        } catch (android.system.ErrnoException e) {
+            throw new IOException(e);
+        }
+    }
+
+    private static long activeInode(Context c) throws IOException {
+        return inode(new File(c.getFilesDir(), "root/private/var"));
+    }
+
+    static String documentSuffix(Context c) throws IOException {
+        return BackupVolumes.suffix(folder(c), activeInode(c));
+    }
+
+    private static void prepareVolumes(Context c, File stage, boolean fresh) throws IOException {
+        BackupVolumes.prepare(folder(c), activeInode(c), inode(new File(stage, "data")), fresh);
+    }
+
     private Result exchange(Context c) throws IOException {
+        prepareVolumes(c, saved(c), false);
         Process p = worker(c, "exchange").start();
         if (BackupInput.waitFor(p) != 0) return Result.SAVED;
         SendToAndroid.dataExchanged();

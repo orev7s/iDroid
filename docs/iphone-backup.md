@@ -14,6 +14,8 @@ Use a separate test phone or Android user profile for an APK signed with a diffe
 6. Only after confirming the active copy, try **Delete saved data**. This deletes the inactive copy. Deleting the iPhone system itself removes both local copies. Keep the encrypted archive outside the app.
 7. For a reinstall test, use another disposable instance with the same iOS build, prepare the firmware and boot once to establish a valid installation identity. Restore the archive and repeat the boot and content checks. Keep the original instance intact.
 
+Android Files document links belong to the Data copy where they were granted. A link is unavailable while another copy is active; switching back makes it usable again. Select a document in the restored copy to share that copy.
+
 The app queues work with the installer. Restore and switch require a filesystem supporting atomic directory exchange. An interrupted exchange leaves both directories in place. If Settings shows saved data after an interruption, inspect the active guest before switching or deleting anything. Staging uses a separate incoming directory that the next restore clears. Never import someone else’s archive.
 
 ## Host exercise
