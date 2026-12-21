@@ -51,9 +51,9 @@ final class ExitReport {
     }
 
     // The last failure can predate the logs. Never include a different guest or app version.
-    static synchronized String archiveDetail(Context c) {
+    static synchronized String archiveDetail(Context c, String system) {
         try {
-            return archiveDetail(prefs(c).getAll(), UpdateCheck.currentVersion(c), Device.current(c).system);
+            return archiveDetail(prefs(c).getAll(), UpdateCheck.currentVersion(c), system);
         } catch (RuntimeException ignored) {
             return ""; // An unreadable preference must not prevent sharing the logs.
         }
