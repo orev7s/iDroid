@@ -28,6 +28,14 @@ func backupCmd(args []string) error {
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
+	if os.Getenv("FWPREP_PARENT") != "" {
+		if err := endWithParent(); err != nil {
+			return err
+		}
+	}
+	if args[0] == "exchange" && flags.NArg() == 0 && *root != "" && *archive == "" && *parent == "" && *limit == 0 {
+		return exchangeBackup(filepath.Clean(*root))
+	}
 	if flags.NArg() != 0 || *archive == "" || *root == "" {
 		return errors.New("expected -root and -archive")
 	}
@@ -52,11 +60,6 @@ func backupCmd(args []string) error {
 	}
 	if info.Mode()&os.ModeCharDevice != 0 {
 		return errors.New("pipe the passphrase on stdin instead of typing it visibly")
-	}
-	if os.Getenv("FWPREP_PARENT") != "" {
-		if err := endWithParent(); err != nil {
-			return err
-		}
 	}
 	return runBackup(args[0], *root, *archive, *parent, *limit, os.Stdin)
 }
@@ -87,6 +90,22 @@ func outsideGuest(root, dir string) error {
 	return nil
 }
 
+func backupBuild(guest *os.Root) (string, error) {
+	b, err := guest.ReadFile("System/Library/CoreServices/SystemVersion.plist")
+	if err != nil {
+		return "", err
+	}
+	var version struct{ ProductBuildVersion string }
+	if _, err = plist.Unmarshal(b, &version); err != nil {
+		return "", err
+	}
+	build := version.ProductBuildVersion
+	if build == "" {
+		return "", errors.New("missing firmware build")
+	}
+	return build, nil
+}
+
 func runBackup(action, root, archive, parent string, limit int64, stdin io.Reader) error {
 	// Use the same cleaned paths for containment checks and file operations.
 	root, archive = filepath.Clean(root), filepath.Clean(archive)
@@ -98,17 +117,9 @@ func runBackup(action, root, archive, parent string, limit int64, stdin io.Reade
 		return err
 	}
 	defer guest.Close()
-	b, err := guest.ReadFile("System/Library/CoreServices/SystemVersion.plist")
+	build, err := backupBuild(guest)
 	if err != nil {
 		return err
-	}
-	var version struct{ ProductBuildVersion string }
-	if _, err = plist.Unmarshal(b, &version); err != nil {
-		return err
-	}
-	build := version.ProductBuildVersion
-	if build == "" {
-		return errors.New("missing firmware build")
 	}
 	const maxLine = 4096
 	// Keep bytes read ahead from the archive when stdin carries both.
@@ -125,8 +136,10 @@ func runBackup(action, root, archive, parent string, limit int64, stdin io.Reade
 		return errors.New("empty backup passphrase")
 	}
 	if action == "export" {
-		if err := outsideGuest(root, filepath.Dir(archive)); archive != "-" && err != nil {
-			return err
+		if archive != "-" {
+			if err := outsideGuest(root, filepath.Dir(archive)); err != nil {
+				return err
+			}
 		}
 		data, err := guest.OpenRoot("private/var")
 		if err != nil {
@@ -166,6 +179,9 @@ func runBackup(action, root, archive, parent string, limit int64, stdin io.Reade
 		var dir string
 		dir, stats, err = backup.Stage(src, parent, build, password, limit)
 		if err == nil {
+			if err := os.WriteFile(filepath.Join(dir, "build"), []byte(build), 0600); err != nil {
+				return errors.Join(err, os.RemoveAll(dir))
+			}
 			fmt.Println("staged", dir)
 		}
 	} else {
