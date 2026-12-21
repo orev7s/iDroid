@@ -232,6 +232,21 @@ final class BluetoothDiscovery {
         }
     }
 
+    // ACTION_FOUND and subsequent name/class broadcasts need not carry
+    // both fields together. Keep them only for this inquiry.
+    static final class Sighting {
+        final int rssi;
+        String name;
+        Integer deviceClass;
+
+        Sighting(int rssi) { this.rssi = rssi; }
+
+        void update(String name, Integer deviceClass) {
+            if (name != null && !name.trim().isEmpty()) this.name = name;
+            if (deviceClass != null) this.deviceClass = deviceClass;
+        }
+    }
+
     // A Classic record contains the address, little-endian Class of Device,
     // signed dBm and the UTF-8 remote name (Bluetooth Core Vol 3 C, 3.2.2).
     static byte[] accessory(byte[] address, int deviceClass, int rssi, String name) {

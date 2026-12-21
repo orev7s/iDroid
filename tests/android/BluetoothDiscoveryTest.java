@@ -10,6 +10,15 @@ public final class BluetoothDiscoveryTest {
     }
 
     public static void main(String[] args) {
+        BluetoothDiscovery.Sighting seen = new BluetoothDiscovery.Sighting(-61);
+        seen.update("Headphones", null);
+        seen.update(null, 0x240418);
+        check(seen.name.equals("Headphones") && seen.deviceClass == 0x240418 && seen.rssi == -61);
+        BluetoothDiscovery.Sighting other = new BluetoothDiscovery.Sighting(-45);
+        other.update(null, 0x240418);
+        other.update("Speaker", null);
+        check(other.deviceClass == 0x240418 && other.name.equals("Speaker"));
+
         BluetoothDiscovery taps = new BluetoothDiscovery();
         taps.input(100);
         BluetoothDiscovery.Request first = taps.request(120);
