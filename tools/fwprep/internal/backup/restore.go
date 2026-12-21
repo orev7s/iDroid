@@ -199,28 +199,23 @@ func writeEntry(root *os.Root, h *tar.Header, r io.Reader) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
+	mode := h.FileInfo().Mode().Perm()
 	if h.Typeflag == tar.TypeDir {
-		// Root.Chmod uses fchmodat2, which Android 14 app processes cannot
-		// call. Use the open directory and keep it traversable by the host.
-		mode := h.FileInfo().Mode()
-		if err = f.Chmod(mode.Perm() | 0700 | mode&os.ModeSticky); err != nil {
-			return err
-		}
+		// Use the open directory (not fchmodat2 on Android) and keep it traversable.
+		mode |= 0700 | h.FileInfo().Mode()&os.ModeSticky
 	} else {
 		if _, err = io.Copy(f, r); err != nil {
-			return err
-		}
-		if err = f.Chmod(h.FileInfo().Mode().Perm()); err != nil {
 			return err
 		}
 		if err = root.Chtimes(h.Name, h.ModTime, h.ModTime); err != nil {
 			return err
 		}
 	}
+	// Setting user attributes requires write permission even on an already-open fd.
 	for k, v := range h.Xattrs {
 		if err = unix.Fsetxattr(int(f.Fd()), k, []byte(v), 0); err != nil {
 			return err
 		}
 	}
-	return nil
+	return f.Chmod(mode)
 }

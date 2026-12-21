@@ -33,7 +33,7 @@ func TestStage(t *testing.T) {
 	must(t, err)
 	other, err := os.Stat(filepath.Join(dir, "data/mobile/other"))
 	must(t, err)
-	if !os.SameFile(a, other) || a.Mode().Perm() != 0600 {
+	if !os.SameFile(a, other) || a.Mode().Perm() != 0444 {
 		t.Fatal("lost file metadata")
 	}
 	var mode [2]byte

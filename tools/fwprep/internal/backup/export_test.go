@@ -25,6 +25,7 @@ func fixture(t *testing.T) []byte {
 	f, err := root.Open("mobile/note")
 	must(t, err)
 	must(t, unix.Fsetxattr(int(f.Fd()), "user.idroid.mode", []byte{0, 255}, 0))
+	must(t, f.Chmod(0444))
 	must(t, f.Close())
 	must(t, root.Link("mobile/note", "mobile/other"))
 	must(t, root.Symlink("/usr/share/zoneinfo/UTC", "timezone"))
