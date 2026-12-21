@@ -3,6 +3,23 @@
 Read this before reporting. Please don't open a new issue for what is listed here; if you have
 something new about one, add it with your logs to the issue named.
 
+## Bluetooth stays off in macOS
+
+iDroid does not start its Bluetooth bridge for macOS. Granting Nearby devices access on
+Android won't turn on Bluetooth in macOS ([#1453](https://github.com/tiann/iDroid/issues/1453#issuecomment-7873171247)).
+
+The Bluetooth bridge is available to iPhone guests outside Safe Mode on Android 12
+or later with Bluetooth LE. To look for headphones, put them in pairing mode, open
+**Settings → Bluetooth** in iOS and allow Nearby devices access when Android asks.
+
+## Wi-Fi shows “Android Wi-Fi” or nearby networks are missing
+
+iDroid shares Android's Wi-Fi state with iOS ([#235](https://github.com/tiann/iDroid/pull/235)).
+If you see “Android Wi-Fi” instead of the network name, check iDroid's location permission
+in Android Settings. Without location access, Android can hide the name and scan results.
+If macOS shows only the connected network even with permission granted, see
+[#3806](https://github.com/tiann/iDroid/issues/3806).
+
 ## Camera closes on v0.10
 
 If `ikernel.previous.log` shows `cameracaptured` stopping on
@@ -47,9 +64,8 @@ in [its notes](https://github.com/tiann/iDroid/releases/tag/v0.5).
 
 Still open in v0.5 and on `main`:
 
-- **iOS shows Wi-Fi off and no cellular service.** iOS reaches the Internet through Android's
-  connection whatever these show (#96): try a page in Safari. iOS has no cellular modem; showing
-  Android's Wi-Fi in iOS is #235.
+- **No cellular service.** iOS has no cellular modem. It can still use Android's
+  Internet connection (#96). Try loading a page in Safari.
 - **No network in some apps, or in all of iOS**: #210.
 - **Photos draws a photo black at full size** (its thumbnail draws): #193.
 - **A large Unity game (星布谷地, `PetitPlanet`) opens, shows its notice and logs in, then cannot
