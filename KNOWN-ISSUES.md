@@ -9,14 +9,16 @@ iDroid does not start its Bluetooth bridge for macOS. Granting Nearby devices ac
 Android won't turn on Bluetooth in macOS ([#1453](https://github.com/tiann/iDroid/issues/1453#issuecomment-7873171247)).
 
 The Bluetooth bridge is available to iPhone guests outside Safe Mode on Android 12
-or later with Bluetooth LE. To look for headphones, put them in pairing mode, open
-**Settings → Bluetooth** in iOS and allow Nearby devices access when Android asks.
+or later with Bluetooth LE. To pair headphones, put them in pairing mode. In iOS,
+open **Settings → Bluetooth** and turn Bluetooth on. Allow Nearby devices access
+when Android asks.
 
 ## Wi-Fi shows “Android Wi-Fi” or nearby networks are missing
 
 iDroid shares Android's Wi-Fi state with iOS ([#235](https://github.com/tiann/iDroid/pull/235)).
-If you see “Android Wi-Fi” instead of the network name, check iDroid's location permission
-in Android Settings. Without location access, Android can hide the name and scan results.
+If you see “Android Wi-Fi” instead of the network name, check that iDroid has precise
+location access in Android Settings. With only approximate location access, Android
+can hide the network name and scan results.
 If macOS shows only the connected network even with permission granted, see
 [#3806](https://github.com/tiann/iDroid/issues/3806).
 
