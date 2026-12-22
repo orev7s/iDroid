@@ -170,8 +170,16 @@ function containsLogs(body) {
     return false;
 }
 
+// A reporter may paste ikernel.log directly, without the app's section heading.
+// Require a block at the start of the Logs field or reply, not lines quoted in prose.
+function rawKernelLog(text) {
+    const lines = (text ?? '').trimStart().split(/\r?\n/, 3);
+    return lines.length === 3 && lines.every(line => /^ikernel:\s+\S/.test(line));
+}
+
 function hasLogs(issue, comments) {
-    return containsLogs(issue.body) || authorComments(issue, comments).some(comment => containsLogs(comment.body));
+    return containsLogs(issue.body) || rawKernelLog(parseFields(issue.body).logs)
+        || authorComments(issue, comments).some(comment => containsLogs(comment.body) || rawKernelLog(comment.body));
 }
 
 function attachments(issue, comments) {
