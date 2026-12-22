@@ -227,6 +227,21 @@ test('reads the issue form, with "_No response_" as no answer', () => {
     assert.deepEqual(parseFields('just text'), { version: null, device: null, stage: null, what: null, logs: null });
 });
 
+test('split uploads keep kernel and Android logs within the five attachment limit', () => {
+    const upload = name => 'https://github.com/user-attachments/files/123/' + name;
+    const files = ['device.txt', 'fwprep-job.log', 'fwprep-registry.log', 'fwprep.log', 'gpu-host.log',
+        'gpu-probe.log', 'ikernel.log', 'ikernel.previous.log', 'logcat.txt'].map(upload);
+    const report = issue(1700, { body: FORM(files.join('\n')) });
+    assert.deepEqual(attachments(report, []), [
+        upload('ikernel.log'), upload('logcat.txt'), upload('device.txt'), upload('gpu-host.log'), upload('gpu-probe.log'),
+    ]);
+    const comments = [comment('reporter', LOG_URL), comment('reporter', LOG_URL)];
+    assert.deepEqual(attachments(report, comments), [
+        LOG_URL, upload('ikernel.log'), upload('logcat.txt'), upload('device.txt'), upload('gpu-host.log'),
+    ]);
+    assert.deepEqual(attachments(issue(1700, { body: FORM(files.slice(-3).join('\n')) }), []), files.slice(-3));
+});
+
 test('takes attachments from the reporter only', () => {
     const reported = issue(1700, { body: 'no form' });
     const comments = [

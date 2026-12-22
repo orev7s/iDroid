@@ -99,7 +99,9 @@ Fixed in a release:
 
 ## Read the logs
 
-Logs are what decide most reports. When `attachments` lists ZIP files, read them:
+Logs are what decide most reports. For individually uploaded .log or .txt files, read
+the downloaded text directly with the same size and time limits. When `attachments`
+lists ZIP files, read them:
 
 ```bash
 dir="$RUNNER_TEMP/issue-logs"; mkdir -p "$dir"; i=0

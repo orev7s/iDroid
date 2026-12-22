@@ -174,10 +174,22 @@ function hasLogs(issue, comments) {
     return containsLogs(issue.body) || authorComments(issue, comments).some(comment => containsLogs(comment.body));
 }
 
+// Separate uploads often arrive alphabetically, putting ikernel.log and
+// logcat.txt after several setup logs. Prefer a full archive, then the
+// runtime diagnostics, when the snapshot cannot fit every file.
+function attachmentPriority(url) {
+    if (/\.zip$/i.test(url)) return 0;
+    if (/\/(ikernel\.log|logcat\.txt)$/.test(url)) return 1;
+    if (/\/(device\.txt|gpu-host\.log|gpu-probe\.log)$/.test(url)) return 2;
+    return 3;
+}
+
 function attachments(issue, comments) {
     const texts = [issue.body || '', ...authorComments(issue, comments).map(comment => comment.body || '')];
     const urls = texts.flatMap(text => text.match(ATTACHMENT) || []);
-    return [...new Set(urls)].slice(0, MAX_ATTACHMENTS);
+    const unique = [...new Set(urls)];
+    if (unique.length <= MAX_ATTACHMENTS) return unique;
+    return unique.sort((a, b) => attachmentPriority(a) - attachmentPriority(b)).slice(0, MAX_ATTACHMENTS);
 }
 
 function parseFields(body) {
