@@ -31,7 +31,8 @@ dsh() {
     phase=before
     [ -f dragged ] && phase=after
     case "$FAILURE" in
-        "$phase-transport") return 33 ;;
+        "$phase-transport-1") return 1 ;;
+        "$phase-transport-33") return 33 ;;
         "$phase-missing") rm boot.log ;;
     esac
     sh -c "$1"
@@ -58,7 +59,7 @@ adb() {
 
     def test_log_failures(self):
         for phase in ("before", "after"):
-            for cause in ("transport", "missing"):
+            for cause in ("transport-1", "transport-33", "missing"):
                 with self.subTest(phase=phase, cause=cause):
                     result = self.drag(f"{phase}-{cause}")
                     self.assertNotIn("61 swaps/s", result.stdout)
