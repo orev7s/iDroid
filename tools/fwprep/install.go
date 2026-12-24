@@ -182,7 +182,7 @@ func install(args []string) error {
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
 	fl.Parse(args)
-	if *firmware == "" || *root == "" || *ikernel == "" {
+	if *firmware == "" || *root == "" || *ikernel == "" || fl.NArg() != 0 {
 		usage()
 	}
 	fw, ok := firmwares[*device]
