@@ -86,11 +86,18 @@ final class InstallJobs {
             if (!job.id.endsWith(uuid)) continue;
             if (published(job.id) || !("queued".equals(job.stage) || "unpacking".equals(job.stage)
                     || "interrupted".equals(job.stage) || "waiting".equals(job.stage))) return null;
-            deletePart(new File(inbox, job.id + ".part"));
+            discardStaging(job, new File(inbox, job.id + ".part"));
             return new Job(job.id, job.name);
         }
         return new Job(newId(UUID.fromString(uuid)), key.length() == REQUEST_LENGTH
                 ? file.getName() : key.substring(REQUEST_LENGTH + 1));
+    }
+
+    private void discardStaging(Job job, File part) throws IOException {
+        // Only .part distinguishes an unpublished waiting job from a retired one
+        // without a receipt. Keep it until the job is durably resumable.
+        if ("waiting".equals(job.stage)) save(job, "interrupted", "");
+        deletePart(part);
     }
 
     static final class Job {
@@ -285,8 +292,8 @@ final class InstallJobs {
                     ("waiting".equals(j.stage) && part.isDirectory())) {
                 if (published(j.id)) save(j, "waiting", "");
                 else {
-                    deletePart(part);
-                    save(j, "interrupted", "");
+                    discardStaging(j, part);
+                    if (!"interrupted".equals(j.stage)) save(j, "interrupted", "");
                 }
             }
             if (canTrim && j.finished() && ++keep > 32 && !published(j.id)
