@@ -911,6 +911,69 @@ func TestSyncSpringBoardIslandFillPreservesGuestXattrs(t *testing.T) {
 	}
 }
 
+func testDiskHeader() []byte {
+	return append(make([]byte, 32), "NXSB"...)
+}
+
+func TestMakeDiskExistingImage(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		data  []byte
+		size  int64
+		valid bool
+	}{
+		{"interrupted after truncate", nil, 128 << 30, false},
+		{"empty", nil, 0, false},
+		{"short", []byte("NXSB"), 4, false},
+		{"wrong magic", append(make([]byte, 32), "keep"...), 4096, false},
+		{"formatted", testDiskHeader(), 4096, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			image := filepath.Join(base, "disks", "disk0s1")
+			if err := os.Mkdir(filepath.Dir(image), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(image, tc.data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(image, tc.size); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ikernel := filepath.Join(base, "ikernel")
+			if err := os.WriteFile(ikernel, []byte("#!/bin/sh\n: > invoked\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := makeDisk(filepath.Join(base, "root"), ikernel); (err == nil) != tc.valid {
+				t.Errorf("makeDisk returned %v, want success=%v", err, tc.valid)
+			}
+			if _, err := os.Stat(filepath.Join(base, "invoked")); !os.IsNotExist(err) {
+				t.Errorf("unexpected formatter invocation: %v", err)
+			}
+			after, err := os.Stat(image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !os.SameFile(before, after) || after.Size() != tc.size || !after.ModTime().Equal(before.ModTime()) {
+				t.Error("existing disk replaced or modified")
+			}
+			f, err := os.Open(image)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			got := make([]byte, len(tc.data))
+			if _, err := f.ReadAt(got, 0); err != nil || !bytes.Equal(got, tc.data) {
+				t.Errorf("disk contents changed: %x, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestDataCmdSpringBoardPreservesXMLAndRejectsSymlink(t *testing.T) {
 	base := t.TempDir()
 	root := filepath.Join(base, "root")
@@ -918,8 +981,7 @@ func TestDataCmdSpringBoardPreservesXMLAndRejectsSymlink(t *testing.T) {
 	if err := os.MkdirAll(disks, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Existing non-empty disk0s1 lets makeDisk return without invoking ikernel.
-	if err := os.WriteFile(filepath.Join(disks, "disk0s1"), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(disks, "disk0s1"), testDiskHeader(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	sysDir := filepath.Join(root, "System/Library/CoreServices")
@@ -1140,7 +1202,7 @@ func TestPrepareDataMalformedManagedGlobalPrefs(t *testing.T) {
 		if err := os.MkdirAll(disks, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(disks, "disk0s1"), []byte{1}, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(disks, "disk0s1"), testDiskHeader(), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		sysVer := filepath.Join(root, "System/Library/CoreServices/SystemVersion.plist")
