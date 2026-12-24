@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,14 +13,46 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func TestMergePlistPreservesMetadata(t *testing.T) {
+func TestMergePlistPreservesHostMode(t *testing.T) {
+	for _, mode := range []os.FileMode{0o600, 0o640} {
+		t.Run(fmt.Sprintf("%04o", mode), func(t *testing.T) {
+			path := writeMergePrefs(t, mode)
+			checkMergedPrefs(t, path, mode)
+		})
+	}
+}
+
+func writeMergePrefs(t *testing.T, mode os.FileMode) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "prefs.plist")
 	if err := writePlist(path, map[string]any{"Clock": false, "Other": "kept"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := os.Chmod(path, mode); err != nil {
 		t.Fatal(err)
 	}
+	return path
+}
+
+func checkMergedPrefs(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := mergePlist(path, map[string]any{"Clock": true}); err != nil {
+		t.Fatal(err)
+	}
+	if doc := readDict(t, path); doc["Clock"] != true || doc["Other"] != "kept" {
+		t.Errorf("merged preferences: %#v", doc)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != mode {
+		t.Errorf("permissions = %04o, want %04o", got, mode)
+	}
+}
+
+func TestMergePlistPreservesMetadata(t *testing.T) {
+	path := writeMergePrefs(t, 0o600)
 	var owner [8]byte // uid 0, gid 501
 	binary.LittleEndian.PutUint32(owner[4:], 501)
 	var mode [2]byte
@@ -33,19 +66,7 @@ func TestMergePlistPreservesMetadata(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := mergePlist(path, map[string]any{"Clock": true}); err != nil {
-		t.Fatal(err)
-	}
-	if doc := readDict(t, path); doc["Clock"] != true || doc["Other"] != "kept" {
-		t.Errorf("merged preferences: %#v", doc)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := info.Mode().Perm(); got != 0o600 {
-		t.Errorf("permissions = %o, want 0600", got)
-	}
+	checkMergedPrefs(t, path, 0o600)
 	for name, want := range attrs {
 		var buf [64]byte
 		n, err := unix.Getxattr(path, name, buf[:])
