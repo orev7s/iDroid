@@ -22,7 +22,7 @@ class TestPlan(unittest.TestCase):
             raise AssertionError('Test workflow plan/filter run block not found')
         cls.plan = textwrap.dedent(match[1])
 
-    def gates(self, path):
+    def gates(self, *paths):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
 
@@ -33,10 +33,12 @@ class TestPlan(unittest.TestCase):
 
             git('init', '-q')
             git('commit', '--allow-empty', '-m', 'base')
-            target = repo / path
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text('synthetic change\n', encoding='utf-8')
-            git('add', '--', path)
+            git('config', 'core.quotePath', 'true')
+            for path in paths:
+                target = repo / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text('synthetic change\n', encoding='utf-8')
+            git('add', '--', *paths)
             git('commit', '-m', 'source-only change')
             output = repo / 'workflow-output'
             subprocess.run(['bash', '-e', '-c', self.plan], cwd=repo, check=True,
@@ -62,6 +64,18 @@ class TestPlan(unittest.TestCase):
                 self.assertEqual(actual['host_py'], 'true')
                 for gate in expected:
                     self.assertEqual(actual[gate], 'true')
+
+    def test_git_quoted_paths_select_the_same_jobs_as_plain_paths(self):
+        plain = self.gates('app/res/layout/screen.xml')
+        self.assertEqual({key for key, value in plain.items() if value == 'true'}, {'android'})
+        for name in ('écran.xml', 'screen\npart.xml'):
+            with self.subTest(name=name):
+                self.assertEqual(self.gates('app/res/layout/' + name), plain)
+
+    def test_mixed_paths_select_jobs_for_each_file(self):
+        actual = self.gates('app/res/layout/écran.xml', 'docker/entrypoint.sh')
+        self.assertEqual({key for key, value in actual.items() if value == 'true'},
+                         {'android', 'bash32'})
 
     def test_the_installers_encoder_selects_what_a_kernel_source_does(self):
         # kernel/codesign_der.h includes it: a change to it is a change to ikernel.
