@@ -208,9 +208,12 @@ function fencedLog(text) {
 }
 
 function hasLogs(issue, comments) {
-    const excerpt = text => rawKernelLog(text) || fencedLog(text);
-    return containsLogs(issue.body) || excerpt(parseFields(issue.body).logs)
-        || authorComments(issue, comments).some(comment => containsLogs(comment.body) || excerpt(comment.body));
+    if (containsLogs(issue.body)) return true;
+    const logs = fieldValue(issue.body, FIELDS.logs);
+    // Only the fenced check needs to see a closing delimiter beyond the snapshot limit.
+    return rawKernelLog(clip(logs, MAX_COMMENT_CONTEXT)) || fencedLog(logs)
+        || authorComments(issue, comments).some(comment =>
+            containsLogs(comment.body) || rawKernelLog(comment.body) || fencedLog(comment.body));
 }
 
 // Separate uploads often arrive alphabetically, putting ikernel.log and
@@ -231,13 +234,18 @@ function attachments(issue, comments) {
     return unique.sort((a, b) => attachmentPriority(a) - attachmentPriority(b)).slice(0, MAX_ATTACHMENTS);
 }
 
+function fieldValue(body, heading) {
+    const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = new RegExp(`^###[ \\t]*${escaped}[ \\t]*$([\\s\\S]*?)(?=^###\\s|(?![\\s\\S]))`, 'm').exec(body || '');
+    const value = match ? match[1].trim() : '';
+    return value && value !== '_No response_' ? value : null;
+}
+
 function parseFields(body) {
     const fields = {};
     for (const [key, heading] of Object.entries(FIELDS)) {
-        const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const match = new RegExp(`^###[ \\t]*${escaped}[ \\t]*$([\\s\\S]*?)(?=^###\\s|(?![\\s\\S]))`, 'm').exec(body || '');
-        const value = match ? match[1].trim() : '';
-        fields[key] = value && value !== '_No response_' ? clip(value, MAX_COMMENT_CONTEXT) : null;
+        const value = fieldValue(body, heading);
+        fields[key] = value ? clip(value, MAX_COMMENT_CONTEXT) : null;
     }
     return fields;
 }

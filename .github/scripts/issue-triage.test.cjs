@@ -965,6 +965,29 @@ test('named fenced excerpts count in Logs and reporter replies', async t => {
     }
 });
 
+test('discovery sees the closing fence beyond the snapshot field limit', async t => {
+    const line = 'ikernel: display: presenting framebuffer 1170x2532, format BGRA8, stride 4736, surface id 42\n';
+    const logs = '`ikernel.log`\n```\n' + line.repeat(90) + '```';
+    assert.ok(logs.length - 3 > 8000);
+    const event = { action: 'opened' };
+    const body = FORM(logs) + '\n\n### Extra notes\n' + 'detail\n'.repeat(2000);
+    const h = harness(t, { issueOverrides: { body }, event });
+    assert.deepEqual((await h.discover()).issues, [1700]);
+    const snapshot = await h.prepare();
+    assert.equal(snapshot.has_logs, true);
+    assert.equal(snapshot.fields.logs, logs.slice(0, 8000) + `\n[… ${logs.length - 8000} more characters]`);
+    assert.equal(snapshot.issue.body, body.slice(0, 20000) + `\n[… ${body.length - 20000} more characters]`);
+
+    for (const invalid of [
+        logs.slice(0, -3), logs.slice(0, -3) + '### Extra notes\n```',
+        logs.replace(line.repeat(90), line.repeat(101)), '### Extra notes\n' + logs,
+        'ikernel: ' + 'x'.repeat(8000) + '\nikernel: two\nikernel: three',
+    ]) {
+        const report = harness(t, { issueOverrides: { body: FORM(invalid) }, event });
+        assert.deepEqual((await report.discover()).noLogs, [1700]);
+    }
+});
+
 test('named excerpts require two matching lines in one bounded, closed fence', async t => {
     const block = '`ikernel.log`\n```\nikernel: one\nikernel: two\n```';
     for (const logs of [
