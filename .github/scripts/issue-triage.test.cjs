@@ -1240,7 +1240,9 @@ for (const mode of ['regular', 'release']) {
         assert.equal(h.state.posts.length, 1);
         assert.equal(h.state.closes.length, 1);
         assert.ok(pending.body.includes(marker(snapshot.input_id, 'closed')));
-        assert.match((await h.discover({ ISSUE_NUMBER: '1700' })).skipped[0].reason, /3 times/);
+        // Check the completed round limit independently of the closed-issue guard.
+        const open = harness(t, { comments, event: { action: 'opened' } });
+        assert.match((await open.discover()).skipped[0].reason, /3 times/);
     });
 }
 

@@ -139,6 +139,11 @@ function answers(comments, env) {
     return triageComments(comments, env).filter(comment => !isStaleComment(comment));
 }
 
+function completedAnswers(comments, env) {
+    // A pending comment is an attempt whose closing failed. A retry finishes that round.
+    return answers(comments, env).filter(comment => !/:pending -->/.test(comment.body));
+}
+
 function hasTriage(comments, id, env) {
     return triageComments(comments, env).some(comment =>
         comment.body.includes(marker(id)) || comment.body.includes(marker(id, 'closed')));
@@ -251,7 +256,7 @@ function skipReason(issue, comments, { skipError = false, env = process.env, tim
     const exempt = exemptReason(issue, comments, timeline);
     if (exempt) return exempt;
     if (skipError && labelNames(issue).includes(TRIAGE_LABELS.error.name)) return `it has the ${TRIAGE_LABELS.error.name} label`;
-    if (answers(comments, env).length >= MAX_ROUNDS) return `it was triaged ${MAX_ROUNDS} times already`;
+    if (completedAnswers(comments, env).length >= MAX_ROUNDS) return `it was triaged ${MAX_ROUNDS} times already`;
     if (issue.state !== 'open') return reopenable(issue, comments, env, timeline) ? null : 'it is closed';
     return null;
 }
@@ -492,8 +497,7 @@ function releaseReason(issue, comments, release, env) {
     if (!version) return 'its form gives no readable version';
     if (!olderThan(version, release.tag)) return `it was reported on ${release.tag} or later`;
     if (!hasLogs(issue, comments)) return 'it has no logs';
-    // A pending comment is an attempt whose closing failed, not an answer: a retry finishes it.
-    const triaged = answers(comments, env).filter(comment => !/:pending -->/.test(comment.body));
+    const triaged = completedAnswers(comments, env);
     if (!triaged.length) return 'the bot never triaged it';
     const published = Date.parse(release.published_at || 0);
     if (triaged.some(comment => Date.parse(comment.created_at || 0) >= published)) return `it was triaged since ${release.tag}`;
@@ -1152,7 +1156,7 @@ function reopenReason(thread, env) {
     if (!closedByBot(issue, env)) return 'the bot did not close it';
     const last = triageComments(comments, env)[0];
     if (!last || !isStaleComment(last)) return 'the stale rule did not close it';
-    if (!projectAnswered(comments) && answers(comments, env).length < MAX_ROUNDS && hasLogs(issue, comments)) {
+    if (!projectAnswered(comments) && completedAnswers(comments, env).length < MAX_ROUNDS && hasLogs(issue, comments)) {
         return 'triage answers the reply';
     }
     const exempt = exemptReason(issue, comments, timeline, { projectThreads: true });
