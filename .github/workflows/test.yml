@@ -92,13 +92,16 @@ jobs:
           if ! git rev-parse -q --verify HEAD^1 >/dev/null 2>&1; then
             all "no HEAD^1"
           fi
-          FILES=$(git diff --no-renames --name-only HEAD^1 HEAD)
-          if [ -z "$FILES" ]; then
+          # Keep Git's exit status and read unquoted paths, including embedded newlines.
+          files=$(mktemp)
+          trap 'rm -f "$files"' EXIT
+          git diff --no-renames --name-only -z HEAD^1 HEAD > "$files"
+          if [ ! -s "$files" ]; then
             all "empty diff"
           fi
           guest=false; bench=false; host=false; fwprep=false
           scripts=false; android=false; bash32=false; gpu_perf=false; host_py=false
-          while IFS= read -r f; do
+          while IFS= read -r -d '' f; do
             case "$f" in
               .github/workflows/test.yml) all "workflow changed" ;;
               kernel/*|guest/installer/adhoc_sign.h|CMakeLists.txt|scripts/build.sh)
@@ -140,9 +143,7 @@ jobs:
             case "$f" in
               scripts/*.sh|gpu/*.sh|docker/*.sh) bash32=true ;;
             esac
-          done <<< "$FILES"
-          echo "plan: changed files:"
-          echo "$FILES" | sed 's/^/  /'
+          done < "$files"
           echo "plan: jobs:"
           for k in guest bench host fwprep scripts android bash32 gpu_perf host_py; do
             eval "v=\$$k"
