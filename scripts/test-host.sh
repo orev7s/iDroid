@@ -777,7 +777,10 @@ status=0
 "$@" >"$lock_log" || status=$?
 cat "$lock_log"
 [ "$status" -eq 0 ] || exit "$status"
-if ! grep -qx -e done -e "$(printf 'done\r')" "$lock_log"; then
-  echo "test-host.sh: locktest did not print done" >&2
-  exit 1
-fi
+# read succeeds only for complete LF or CRLF records.
+cr=$(printf '\r')
+while IFS= read -r line; do
+  case "$line" in done|done"$cr") exit 0 ;; esac
+done <"$lock_log"
+echo "test-host.sh: locktest did not print done" >&2
+exit 1

@@ -39,8 +39,18 @@ for t in $TESTS; do
   fi
 done
 if [ -z "$*" ] && [ "$HOST" = 1 ]; then
-  if host_out=$(scripts/test-host.sh 2>/dev/null) &&
-     printf '%s\n' "$host_out" | grep -qx -e done -e "$(printf 'done\r')"; then
+  # Command substitution would lose the distinction between done and done followed by LF.
+  host_ok=0
+  if host_log=$(mktemp); then
+    trap 'rm -f "$host_log"' EXIT
+    if scripts/test-host.sh >"$host_log" 2>/dev/null; then
+      cr=$(printf '\r')
+      while IFS= read -r line; do
+        case "$line" in done|done"$cr") host_ok=1; break ;; esac
+      done <"$host_log"
+    fi
+  fi
+  if [ "$host_ok" = 1 ]; then
     echo "ok      locktest (host)"
   else
     echo "FAILED  locktest (host)"
