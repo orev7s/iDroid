@@ -246,6 +246,39 @@ class HostWrapperTest(unittest.TestCase):
         self.assertFalse(calls.exists())
         self.assertEqual(log_path.read_text(encoding="utf-8").splitlines(), EXPECTED_HOST_ORDER)
 
+    def test_aiotest_done_cannot_mask_silent_locktest(self):
+        root, log_path = self.make_workspace(done_tests={"aiotest"})
+        res = self.run_guest_wrapper(root)
+        self.assertNotEqual(res.returncode, 0, res.stdout)
+        self.assertIn("FAILED  locktest (host)", res.stdout)
+        self.assertEqual(log_path.read_text(encoding="utf-8").splitlines(), EXPECTED_HOST_ORDER)
+
+    def test_remote_locktest_requires_own_marker_and_success(self):
+        root, log_path = self.make_workspace(done_tests={"aiotest"})
+        ndk = root / "ndk"
+        tools = ndk / "toolchains/llvm/prebuilt/stub/bin"
+        for compiler in ("clang", "clang++"):
+            write_executable(tools / compiler, "#!/bin/sh\nexit 0\n")
+        write_executable(tools / "adb", '#!/bin/sh\n'
+                         '[ "$1" = push ] && exit 0\n'
+                         '[ "$1" = shell ] || exit 2\n'
+                         'exec "build/host/${2##*/}"\n')
+        env = {**os.environ, "IDROID_TARGET": "shell", "ANDROID_NDK": str(ndk),
+               "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "JOBS": "2"}
+        for output, status, expected in (("", 0, 1), ("done", 0, 0), ("done", 17, 17)):
+            with self.subTest(output=output, status=status):
+                log_path.write_text("", encoding="utf-8")
+                write_executable(root / "build/host/locktest", "#!/bin/sh\n"
+                                 "echo locktest >> exec.log\n"
+                                 "echo diagnostic >&2\n"
+                                 f"{'echo done' if output else ':'}\nexit {status}\n")
+                res = subprocess.run(["/bin/sh", "scripts/test-host.sh"], cwd=root,
+                                     env=env, capture_output=True, text=True)
+                self.assertEqual(res.returncode, expected, res)
+                self.assertEqual(res.stdout, "done\n" + ("done\n" if output else ""))
+                self.assertIn("diagnostic", res.stderr)
+                self.assertEqual(log_path.read_text(encoding="utf-8").splitlines(),
+                                 EXPECTED_HOST_ORDER[:-2] + ["locktest"])
     def test_missing_prebuilt_uses_native_fallback(self):
         root, log_path = self.make_workspace()
         for name in ("memobjsparsetest", "tsdtest", "workqtest"):
