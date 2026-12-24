@@ -1215,6 +1215,20 @@ test('a release\'s failed closing keeps its label, and a retry for that release 
     assert.deepEqual(h.labels(), ['bug', 'triage:fixed']);
 });
 
+test('a third answer quoting pending log text still counts toward the round limit', async t => {
+    const comments = [triageComment('a'), triageComment('b')];
+    const h = harness(t, { comments });
+    const snapshot = await h.prepare();
+    const text = 'The log shows `state:pending --> ready`.';
+    await h.publish(answer({ confidence: 'medium', comment: text }));
+    assert.ok(comments.at(-1).body.includes(text));
+    assert.ok(comments.at(-1).body.includes(marker(snapshot.input_id)));
+    comments.push(comment('reporter', 'The freeze still happens.'));
+    const next = await h.discover({ ISSUE_NUMBER: '1700' });
+    assert.deepEqual(next.issues, []);
+    assert.match(next.skipped[0].reason, /3 times/);
+});
+
 for (const mode of ['regular', 'release']) {
     test(`a failed third closing leaves the last round available for a ${mode} retry`, async t => {
         const comments = ['a', 'b'].map(id => triageComment(id, { created_at: RELEASE_TRIAGED }));

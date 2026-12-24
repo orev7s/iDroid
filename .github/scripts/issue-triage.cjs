@@ -141,7 +141,8 @@ function answers(comments, env) {
 
 function completedAnswers(comments, env) {
     // A pending comment is an attempt whose closing failed. A retry finishes that round.
-    return answers(comments, env).filter(comment => !/:pending -->/.test(comment.body));
+    const pending = new RegExp(`^${marker('[a-f0-9]{64}', 'pending')}$`, 'm');
+    return answers(comments, env).filter(comment => !pending.test(comment.body));
 }
 
 function hasTriage(comments, id, env) {
