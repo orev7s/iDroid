@@ -43,11 +43,11 @@ if [ -z "$*" ] && [ "$HOST" = 1 ]; then
   host_ok=0
   if host_log=$(mktemp); then
     trap 'rm -f "$host_log"' EXIT
-    if scripts/test-host.sh >"$host_log" 2>/dev/null; then
-      cr=$(printf '\r')
-      while IFS= read -r line; do
-        case "$line" in done|done"$cr") host_ok=1; break ;; esac
-      done <"$host_log"
+    # Replace NULs only for matching and spoil any unterminated final record.
+    cr=$(printf '\r')
+    if scripts/test-host.sh >"$host_log" 2>/dev/null &&
+       { LC_ALL=C tr '\000' '?' <"$host_log"; printf '.\n'; } | LC_ALL=C grep -Fxq -e done -e "done$cr"; then
+      host_ok=1
     fi
   fi
   if [ "$host_ok" = 1 ]; then

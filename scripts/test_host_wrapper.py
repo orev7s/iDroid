@@ -336,15 +336,16 @@ class HostWrapperTest(unittest.TestCase):
                "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "JOBS": "2"}
         for output, status, expected in (
             ("", 0, 1), ("done\n", 0, 0), ("done\r\n", 0, 0), ("done\r\n", 17, 17),
-            ("done", 0, 1), ("done\r", 0, 1),
+            ("done", 0, 1), ("done\r", 0, 1), ("do\0ne\n", 0, 1),
             ("not done\r\n", 0, 1), ("done \r\n", 0, 1), ("done\r\r\n", 0, 1),
         ):
             with self.subTest(output=output, status=status):
                 log_path.write_text("", encoding="utf-8")
+                payload = shlex.quote(output.replace("\0", r"\000"))
                 write_executable(root / "build/host/locktest", "#!/bin/sh\n"
                                  "echo locktest >> exec.log\n"
                                  "echo done >&2\n"
-                                 f"printf '%s' {shlex.quote(output)}\nexit {status}\n")
+                                 f"printf '%b' {payload}\nexit {status}\n")
                 res = subprocess.run(["/bin/sh", "scripts/test-host.sh"], cwd=root,
                                      env=env, capture_output=True)
                 self.assertEqual(res.returncode, expected, res)
@@ -370,10 +371,12 @@ class HostWrapperTest(unittest.TestCase):
         for output, status, expected in (
             ("done\n", 0, 0), ("done\r\n", 0, 0), ("done", 0, 1), ("done\r", 0, 1),
             ("", 0, 1), ("done\n", 17, 17),
+            ("do\0ne\n", 0, 1), ("log\0data\ndone\r\n", 0, 0),
         ):
             with self.subTest(output=output, status=status):
+                payload = shlex.quote(output.replace("\0", r"\000"))
                 write_executable(root / "build/host/locktest", "#!/bin/sh\necho done >&2\n"
-                                 f"printf '%s' {shlex.quote(output)}\nexit {status}\n")
+                                 f"printf '%b' {payload}\nexit {status}\n")
                 host = subprocess.run(["/bin/sh", "scripts/test-host.sh"], cwd=root,
                                       env=env, capture_output=True)
                 self.assertEqual(host.stdout, b"done\n" + output.encode())
@@ -383,7 +386,7 @@ class HostWrapperTest(unittest.TestCase):
                 self.assertEqual(host.returncode, expected, host)
 
     def test_guest_requires_exact_host_stdout_marker(self):
-        for command in ("printf done", "printf 'done\r'", "echo done >&2",
+        for command in ("printf 'do\\000ne\\n'", "printf done", "printf 'done\r'", "echo done >&2",
                         "printf 'not done\\r\\n'", "printf 'done \\r\\n'"):
             with self.subTest(command=command):
                 root, _ = self.make_workspace(custom_test_host=f"#!/bin/sh\n{command}\n")

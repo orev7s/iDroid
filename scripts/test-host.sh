@@ -777,10 +777,10 @@ status=0
 "$@" >"$lock_log" || status=$?
 cat "$lock_log"
 [ "$status" -eq 0 ] || exit "$status"
-# read succeeds only for complete LF or CRLF records.
+# Replace NULs only for matching and spoil any unterminated final record.
 cr=$(printf '\r')
-while IFS= read -r line; do
-  case "$line" in done|done"$cr") exit 0 ;; esac
-done <"$lock_log"
+if { LC_ALL=C tr '\000' '?' <"$lock_log"; printf '.\n'; } | LC_ALL=C grep -Fxq -e done -e "done$cr"; then
+  exit 0
+fi
 echo "test-host.sh: locktest did not print done" >&2
 exit 1
