@@ -41,12 +41,13 @@ exit "${STATUS:-0}"
         path.write_text("#!/bin/sh\n" + body + "\n")
         path.chmod(0o755)
 
-    def invoke(self, mode, *names, jobs=2, status=0):
+    def invoke(self, mode, *names, jobs=2, status=0, noclobber=False):
         args = [mode] if mode in ("xnu", "record") else []
         env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}",
                    IDROID_TARGET=mode, IDROID_PREPARE="", IDROID_ABI_JOBS=str(jobs),
                    STATUS=str(status))
-        return subprocess.run(["sh", "scripts/test-abi.sh", *args, *names],
+        shell = ["sh", "-C"] if noclobber else ["sh"]
+        return subprocess.run([*shell, "scripts/test-abi.sh", *args, *names],
                               cwd=self.root, env=env, capture_output=True, text=True, timeout=10)
 
     def test_discovery_and_test_exit_status(self):
@@ -80,6 +81,19 @@ case "$lines" in 'name: p'*) exit 1 ;; esac
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("ok ", result.stdout)
                 self.assertNotIn("recorded", result.stdout)
+
+    def test_failed_redirection_rejects_stale_passing_record(self):
+        out = self.root / "build/abi/ikernel-records"
+        out.mkdir()
+        stale = (self.expected / "p.txt").read_bytes()
+        (out / "p.txt").write_bytes(stale)
+
+        # sh -C permits creating p.out but prevents replacing p.txt, even as root.
+        result = self.invoke("shell", "p", noclobber=True)
+        self.assertEqual((out / "p.out").read_bytes(), b"noise\n@ name: p\r\n@ end: reached\r\n")
+        self.assertEqual((out / "p.txt").read_bytes(), stale)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("ok ", result.stdout)
 
     def test_record_replaces_only_on_success(self):
         kept = self.expected / "p.txt"
