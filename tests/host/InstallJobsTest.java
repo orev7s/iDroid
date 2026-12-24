@@ -74,6 +74,34 @@ public final class InstallJobsTest {
         check(!receipt.exists() && store.list().size() == 32);
     }
 
+    static void retryShare(File home, boolean recover) throws IOException {
+        InstallJobs store = new InstallJobs(home);
+        String key = "install-" + java.util.UUID.randomUUID();
+        write(new File(store.shares, key + "/Reader.ipa"), "source");
+        File file = store.claimShare(key);
+        InstallJobs.Job job = store.resumeShare(key, file);
+        store.save(job, "waiting", "");
+        // Without staging, waiting could be a retired guest job with a missing receipt.
+        check(store.resumeShare(key, file) == null);
+        File part = new File(store.inbox, job.id + ".part");
+        write(new File(part, "Payload/data"), "unpublished");
+        File blocked = new File(home, "root/private/var/idroid/install-jobs/" + job.id + ".tmp");
+        write(new File(blocked, "busy"), "block status replacement");
+        try {
+            if (recover) store.recover();
+            else store.save(store.resumeShare(key, file), "queued", ""); // Installer.shared
+            throw new AssertionError("expected a failed status write");
+        } catch (IOException expected) { }
+        InstallJobs.deletePart(blocked);
+
+        store = new InstallJobs(home);
+        if (recover) store.recover();
+        InstallJobs.Job retry = store.resumeShare(key, store.claimShare(key));
+        check(retry != null && retry.id.equals(job.id) && file.isFile());
+        store.save(retry, "queued", "");
+        check(!part.exists() && store.list().size() == 1);
+    }
+
     static void clipboard(File home) throws IOException {
         File apps = new File(home, "apps").getCanonicalFile();
         File selected = new File(home, "selection");
@@ -148,6 +176,8 @@ public final class InstallJobsTest {
             helper(home);
             metadata(new File(home, "metadata"));
             shares(new File(home, "shares"));
+            retryShare(new File(home, "recover"), true);
+            retryShare(new File(home, "resume"), false);
             InstallJobs store = new InstallJobs(home);
             File staged = new File(store.inbox, "malformed.part");
             check(InstallJobs.payloadFile(staged, "iTunesMetadata.plist") == null);
