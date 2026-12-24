@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -913,6 +914,43 @@ func TestSyncSpringBoardIslandFillPreservesGuestXattrs(t *testing.T) {
 
 func testDiskHeader() []byte {
 	return append(make([]byte, 32), "NXSB"...)
+}
+
+func TestMakeDiskRetryAfterTruncateFailure(t *testing.T) {
+	// Limit only the child. The parent retries against the same disks directory.
+	if root := os.Getenv("FWPREP_TRUNCATE_TEST_ROOT"); root != "" {
+		if err := unix.Setrlimit(unix.RLIMIT_FSIZE, &unix.Rlimit{Cur: 4096, Max: 4096}); err != nil {
+			t.Fatal(err)
+		}
+		if err := makeDisk(root, ""); !errors.Is(err, unix.EFBIG) {
+			t.Fatalf("makeDisk returned %v, want EFBIG", err)
+		}
+		return
+	}
+
+	base := t.TempDir()
+	root := filepath.Join(base, "root")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestMakeDiskRetryAfterTruncateFailure$")
+	cmd.Env = append(os.Environ(), "FWPREP_TRUNCATE_TEST_ROOT="+root)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("limited makeDisk: %v: %s", err, out)
+	}
+	image := filepath.Join(base, "disks", "disk0s1")
+	if _, err := os.Lstat(image); !os.IsNotExist(err) {
+		t.Errorf("expected no image after failed truncate, got %v", err)
+	}
+
+	ikernel := filepath.Join(base, "ikernel")
+	const formatter = "#!/bin/sh\nprintf NXSB | dd of=disks/disk0s1 bs=1 seek=32 conv=notrunc\n"
+	if err := os.WriteFile(ikernel, []byte(formatter), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeDisk(root, ikernel); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if err := checkDiskHeader(image); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestMakeDiskExistingImage(t *testing.T) {

@@ -551,11 +551,17 @@ func makeDisk(root, ikernel string) error {
 	if err != nil {
 		return err
 	}
-	err = f.Truncate(128 << 30) // sparse
-	f.Close()
-	if err != nil {
+	if err := f.Truncate(128 << 30); err != nil { // sparse
+		// Leave room for a retry, but keep any replacement at this path.
+		created, statErr := f.Stat()
+		current, pathErr := os.Lstat(image)
+		if statErr == nil && pathErr == nil && os.SameFile(created, current) {
+			_ = os.Remove(image)
+		}
+		f.Close()
 		return err
 	}
+	f.Close()
 	// A scratch directory of its own: a system booted on this root keeps its state in the
 	// root's directory, and this run must not touch it.
 	scratch := filepath.Join(filepath.Dir(root), "fwprep-scratch")
