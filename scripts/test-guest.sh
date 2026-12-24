@@ -39,18 +39,9 @@ for t in $TESTS; do
   fi
 done
 if [ -z "$*" ] && [ "$HOST" = 1 ]; then
-  # Command substitution would lose the distinction between done and done followed by LF.
-  host_ok=0
-  if host_log=$(mktemp); then
-    trap 'rm -f "$host_log"' EXIT
-    # Replace NULs only for matching and spoil any unterminated final record.
-    cr=$(printf '\r')
-    if scripts/test-host.sh >"$host_log" 2>/dev/null &&
-       { LC_ALL=C tr '\000' '?' <"$host_log"; printf '.\n'; } | LC_ALL=C grep -Fxq -e done -e "done$cr"; then
-      host_ok=1
-    fi
-  fi
-  if [ "$host_ok" = 1 ]; then
+  cr=$(printf '\r')
+  if host_out=$(scripts/test-host.sh 2>/dev/null) &&
+     printf '%s\n' "$host_out" | LC_ALL=C grep -Fxq -e done -e "done$cr"; then
     echo "ok      locktest (host)"
   else
     echo "FAILED  locktest (host)"

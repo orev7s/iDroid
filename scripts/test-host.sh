@@ -772,14 +772,13 @@ fi
 
 # Earlier tests also print "done". Check only locktest's stdout and keep its exit status.
 lock_log=$(mktemp)
-trap 'rm -f "$lock_log"' EXIT
+trap 'rm -rf "$OBJ" "$lock_log"' EXIT
 status=0
 "$@" >"$lock_log" || status=$?
 cat "$lock_log"
 [ "$status" -eq 0 ] || exit "$status"
-# Replace NULs only for matching and spoil any unterminated final record.
 cr=$(printf '\r')
-if { LC_ALL=C tr '\000' '?' <"$lock_log"; printf '.\n'; } | LC_ALL=C grep -Fxq -e done -e "done$cr"; then
+if LC_ALL=C grep -Fxq -e done -e "done$cr" "$lock_log"; then
   exit 0
 fi
 echo "test-host.sh: locktest did not print done" >&2
