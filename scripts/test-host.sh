@@ -777,7 +777,7 @@ status=0
 "$@" >"$lock_log" || status=$?
 cat "$lock_log"
 [ "$status" -eq 0 ] || exit "$status"
-if ! grep -q '^done$' "$lock_log"; then
+if ! grep -qx -e done -e "$(printf 'done\r')" "$lock_log"; then
   echo "test-host.sh: locktest did not print done" >&2
   exit 1
 fi

@@ -39,7 +39,8 @@ for t in $TESTS; do
   fi
 done
 if [ -z "$*" ] && [ "$HOST" = 1 ]; then
-  if host_out=$(scripts/test-host.sh 2>&1) && printf '%s\n' "$host_out" | grep -q '^done$'; then
+  if host_out=$(scripts/test-host.sh 2>/dev/null) &&
+     printf '%s\n' "$host_out" | grep -qx -e done -e "$(printf 'done\r')"; then
     echo "ok      locktest (host)"
   else
     echo "FAILED  locktest (host)"
