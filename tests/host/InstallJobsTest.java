@@ -84,20 +84,41 @@ public final class InstallJobsTest {
         // Without staging, waiting could be a retired guest job with a missing receipt.
         check(store.resumeShare(key, file) == null);
         File part = new File(store.inbox, job.id + ".part");
-        write(new File(part, "Payload/data"), "unpublished");
+        Files.createDirectories(store.inbox.toPath());
+        Files.createSymbolicLink(part.toPath(), file.getParentFile().toPath());
+        store.recover();
+        check(store.resumeShare(key, file) == null && file.isFile());
+        Files.delete(part.toPath());
+
+        File data = new File(part, "Payload/data");
+        write(data, "unpublished");
+        Files.createSymbolicLink(new File(part, "Payload/link").toPath(), file.getParentFile().toPath());
+        File published = new File(store.inbox, job.id);
+        check(published.mkdir());
+        store.recover();
+        check(store.resumeShare(key, file) == null && data.isFile());
+        Files.delete(published.toPath());
+
         File blocked = new File(home, "root/private/var/idroid/install-jobs/" + job.id + ".tmp");
         write(new File(blocked, "busy"), "block status replacement");
-        try {
-            if (recover) store.recover();
-            else store.save(store.resumeShare(key, file), "queued", ""); // Installer.shared
-            throw new AssertionError("expected a failed status write");
-        } catch (IOException expected) { }
+        for (int attempt = 0; attempt < 2; attempt++) {
+            store = new InstallJobs(home);
+            try {
+                if (recover) store.recover();
+                else store.resumeShare(key, file);
+                throw new AssertionError("expected a failed status write");
+            } catch (IOException expected) { }
+            check(part.isDirectory() && part.list().length == 0);
+            check(store.list().get(0).stage.equals("waiting"));
+            check(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).equals("source"));
+        }
         InstallJobs.deletePart(blocked);
 
         store = new InstallJobs(home);
         if (recover) store.recover();
         InstallJobs.Job retry = store.resumeShare(key, store.claimShare(key));
         check(retry != null && retry.id.equals(job.id) && file.isFile());
+        check(store.list().get(0).stage.equals("interrupted") && !part.exists());
         store.save(retry, "queued", "");
         check(!part.exists() && store.list().size() == 1);
     }
