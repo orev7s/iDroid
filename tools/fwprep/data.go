@@ -532,13 +532,22 @@ func markMigrated(root, v string) error {
 func makeDisk(root, ikernel string) error {
 	disks := filepath.Join(filepath.Dir(root), "disks")
 	image := filepath.Join(disks, "disk0s1")
-	if info, err := os.Stat(image); err == nil && info.Size() > 0 {
+	// An interrupted run can leave a full-size sparse image before newfs_apfs runs.
+	if info, err := os.Stat(image); err == nil {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular disk image", image)
+		}
+		if err := checkDiskHeader(image); err != nil {
+			return fmt.Errorf("cannot reuse existing %s: %w", image, err)
+		}
 		return nil
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 	if err := os.MkdirAll(disks, 0o755); err != nil {
 		return err
 	}
-	f, err := os.Create(image)
+	f, err := os.OpenFile(image, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o666)
 	if err != nil {
 		return err
 	}
@@ -559,14 +568,25 @@ func makeDisk(root, ikernel string) error {
 	cmd.Dir = filepath.Dir(root)
 	out, err := cmd.CombinedOutput()
 	os.RemoveAll(scratch)
-	magic := make([]byte, 4)
-	if g, e := os.Open(image); e == nil {
-		g.ReadAt(magic, 32)
-		g.Close()
-	}
-	if string(magic) != "NXSB" {
+	if checkDiskHeader(image) != nil {
 		os.Remove(image)
 		return fmt.Errorf("newfs_apfs did not format disk0s1 (%v): %s", err, lastLines(out, 10))
+	}
+	return nil
+}
+
+func checkDiskHeader(image string) error {
+	f, err := os.Open(image)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var magic [4]byte
+	if _, err := f.ReadAt(magic[:], 32); err != nil {
+		return fmt.Errorf("reading APFS container magic: %w", err)
+	}
+	if string(magic[:]) != "NXSB" {
+		return errors.New("missing APFS container magic (NXSB)")
 	}
 	return nil
 }
