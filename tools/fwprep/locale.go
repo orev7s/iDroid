@@ -84,7 +84,8 @@ func (s localeSettings) valid() error {
 	return nil
 }
 
-// applyLocale writes what differs between want and the stamp's last, then the stamp.
+// applyLocale records each completed preference group before attempting the next.
+// A later failure must allow both retrying and switching back to the old settings.
 func applyLocale(root string, want localeSettings) error {
 	if err := want.valid(); err != nil {
 		return err
@@ -94,12 +95,15 @@ func applyLocale(root string, want localeSettings) error {
 	if raw, err := os.ReadFile(stamp); err == nil {
 		json.Unmarshal(raw, &last) // a bad stamp: everything is written again
 	}
+	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil {
+		return err
+	}
+	next := last // Omitted settings keep their stamps and any choices made in iOS.
 	v := filepath.Join(root, "private/var")
 	global := map[string]any{}
-	changed := false
 	if want.Locale != "" && want.Locale != last.Locale {
 		global["AppleLocale"] = want.Locale
-		changed = true
+		next.Locale = want.Locale
 	}
 	if len(want.Languages) > 0 && strings.Join(want.Languages, ",") != strings.Join(last.Languages, ",") {
 		langs := make([]any, len(want.Languages))
@@ -107,16 +111,18 @@ func applyLocale(root string, want localeSettings) error {
 			langs[i] = l
 		}
 		global["AppleLanguages"] = langs
-		changed = true
+		next.Languages = want.Languages
 	}
 	if want.Hour24 != "" && want.Hour24 != last.Hour24 {
 		global["AppleICUForce24HourTime"] = want.Hour24 == "yes"
 		global["AppleICUForce12HourTime"] = want.Hour24 == "no"
-		changed = true
+		next.Hour24 = want.Hour24
 	}
 	prefs := filepath.Join(v, "mobile/Library/Preferences")
 	globalPath := filepath.Join(prefs, ".GlobalPreferences.plist")
-	if len(want.Keyboards) > 0 && strings.Join(want.Keyboards, ",") != strings.Join(last.Keyboards, ",") {
+	keyboardsChanged := len(want.Keyboards) > 0 && strings.Join(want.Keyboards, ",") != strings.Join(last.Keyboards, ",")
+	if keyboardsChanged {
+		next.Keyboards = want.Keyboards
 		// Settings > General > Keyboard > Keyboards: the ones there stay, Android's are added.
 		var have []any
 		if raw, err := os.ReadFile(globalPath); err == nil {
@@ -146,11 +152,15 @@ func applyLocale(root string, want localeSettings) error {
 		if seeded || len(kbs) != len(have) {
 			global["AppleKeyboards"] = kbs
 			global["AppleKeyboardsExpanded"] = 1
-			changed = true
 		}
 	}
-	if changed {
+	if len(global) > 0 {
 		if err := mergePlist(globalPath, global); err != nil {
+			return err
+		}
+	}
+	if len(global) > 0 || keyboardsChanged {
+		if err := writeLocaleStamp(root, next); err != nil {
 			return err
 		}
 	}
@@ -181,11 +191,19 @@ func applyLocale(root string, want localeSettings) error {
 				return err
 			}
 		}
+		next.Dark = want.Dark
+		if err := writeLocaleStamp(root, next); err != nil {
+			return err
+		}
 	}
 	if want.TextSize != "" && want.TextSize != last.TextSize {
 		// Settings > Display & Brightness > Text Size, and Accessibility's Larger Text.
 		if err := mergePlist(filepath.Join(prefs, "com.apple.UIKit.plist"),
 			map[string]any{"UIPreferredContentSizeCategoryName": want.TextSize}); err != nil {
+			return err
+		}
+		next.TextSize = want.TextSize
+		if err := writeLocaleStamp(root, next); err != nil {
 			return err
 		}
 	}
@@ -208,20 +226,31 @@ func applyLocale(root string, want localeSettings) error {
 			return err
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(stamp), 0o755); err != nil {
+	if want.ReduceMotion != "" {
+		next.ReduceMotion = want.ReduceMotion
+	}
+	if want.BoldText != "" {
+		next.BoldText = want.BoldText
+	}
+	if want.ReduceTransparency != "" {
+		next.ReduceTransparency = want.ReduceTransparency
+	}
+	if err := writeLocaleStamp(root, next); err != nil {
 		return err
 	}
 	// A registry refresh can restore the original sales region even when the
 	// locale stamp is current. Partial updates (e.g. transparency) leave it alone.
-	next := stampAfter(last, want)
 	if uk := ukLocale(want.Locale); want.Locale != "" && (uk || last.UKPhone) {
 		owned, err := syncPhoneRegion(root, uk, next)
 		if err != nil {
 			return fmt.Errorf("phone sales region: %w", err)
 		}
-		next.UKPhone = owned
+		if owned != next.UKPhone {
+			next.UKPhone = owned
+			return writeLocaleStamp(root, next)
+		}
 	}
-	return writeLocaleStamp(root, next)
+	return nil
 }
 
 func writeLocaleStamp(root string, settings localeSettings) error {
@@ -361,39 +390,4 @@ func localeCmd(args []string) error {
 		s.Keyboards = strings.Split(*kbs, ",")
 	}
 	return applyLocale(*root, s)
-}
-
-// stampAfter is the stamp once want is written over last: each setting want names replaces
-// last's, and a setting it leaves out keeps last's value, so a later run that names it again
-// with the same value does not overwrite what was chosen in iOS meanwhile.
-func stampAfter(last, want localeSettings) localeSettings {
-	next := last
-	if want.Locale != "" {
-		next.Locale = want.Locale
-	}
-	if len(want.Languages) > 0 {
-		next.Languages = want.Languages
-	}
-	if want.Hour24 != "" {
-		next.Hour24 = want.Hour24
-	}
-	if want.Dark != "" {
-		next.Dark = want.Dark
-	}
-	if want.TextSize != "" {
-		next.TextSize = want.TextSize
-	}
-	if want.ReduceMotion != "" {
-		next.ReduceMotion = want.ReduceMotion
-	}
-	if want.BoldText != "" {
-		next.BoldText = want.BoldText
-	}
-	if want.ReduceTransparency != "" {
-		next.ReduceTransparency = want.ReduceTransparency
-	}
-	if len(want.Keyboards) > 0 {
-		next.Keyboards = want.Keyboards
-	}
-	return next
 }
