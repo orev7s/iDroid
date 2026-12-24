@@ -948,7 +948,13 @@ test('named fenced excerpts count in Logs and reporter replies', async t => {
     const kernel = '`ikernel.log` (tail, last boot)\n\n```\n  detail\nikernel: one\nikernel: two\n```';
     const gpu = '`gpu-probe.log`\r\n\r\n```\r\nother: detail\r\ngpu-host: one\r\nlibidroid_vulkan: two\r\n```';
     const event = { action: 'opened' };
-    for (const logs of [kernel, gpu, '`other.log`\n```\nother: detail\n```\n\n' + kernel]) {
+    for (const logs of [
+        kernel, gpu, '`other.log`\n```\nother: detail\n```\n\n' + kernel,
+        '```js\nexample\n```\n' + kernel,
+        kernel.replace('  detail', 'detail\n'.repeat(97) + 'detail'),
+        kernel.replace('```', '````text extra') + '`',
+        kernel.replace('```', '~~~log').replace('```', '~~~~'),
+    ]) {
         const h = harness(t, { issueOverrides: { body: FORM(logs) }, event });
         assert.deepEqual((await h.discover()).issues, [1700]);
     }
@@ -966,6 +972,9 @@ test('named excerpts require two matching lines in one bounded, closed fence', a
         block.replace('ikernel.log', 'other.log'), block.replace('ikernel.log', 'gpu-probe.log'),
         block.replace('```\n', ''), block.slice(0, -3), block.replace('```', '~~~'),
         block.replace('ikernel: two', ''), block.replace('ikernel: two', '```\nikernel: two'),
+        block.replace('ikernel: two', '````\nikernel: two\n```\nother'),
+        block.replace('```', '````'), block.replace('```', '```log`invalid'),
+        block + ' trailing text', block.slice(0, -3) + 'detail\n'.repeat(99) + '```',
         block.replace('ikernel: two', 'detail\n'.repeat(99) + 'ikernel: two'),
     ]) {
         const h = harness(t, { issueOverrides: { body: FORM(logs) }, event: { action: 'opened' } });

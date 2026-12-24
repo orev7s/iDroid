@@ -184,17 +184,21 @@ function rawKernelLog(text) {
 // Reporters also put a filename on its own line just above a fenced excerpt.
 // Only count diagnostics inside the same complete block.
 function fencedLog(text) {
-    let inside = false, prefix, remaining, matches;
+    let fence, prefix, remaining, matches;
     for (const line of (text ?? '').split(/\r?\n/)) {
         const content = line.trim();
-        if (content === '```') {
-            if (inside && remaining >= 0 && matches >= 2) return true;
-            if (inside) prefix = null;
-            inside = !inside;
+        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        if (fence) {
+            if (marker && marker[1].startsWith(fence) && /^[ \t]*$/.test(marker[2])) {
+                if (remaining >= 0 && matches >= 2) return true;
+                fence = prefix = null;
+            } else if (--remaining >= 0 && prefix?.test(content)) {
+                matches++;
+            }
+        } else if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
+            fence = marker[1];
             remaining = 100;
             matches = 0;
-        } else if (inside) {
-            if (--remaining >= 0 && prefix?.test(content)) matches++;
         } else if (content) {
             const heading = /^`([^`]+)`(?:\s+\(tail(?:, [^()]+)?\))?$/.exec(content);
             prefix = logPrefix(heading?.[1]);
