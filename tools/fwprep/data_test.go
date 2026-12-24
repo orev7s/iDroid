@@ -954,6 +954,7 @@ func TestMakeDiskRetryAfterTruncateFailure(t *testing.T) {
 }
 
 func TestMakeDiskExistingImage(t *testing.T) {
+	const formatter = "#!/bin/sh\n: > invoked\nprintf NXSB | dd of=disks/disk0s1 bs=1 seek=32 conv=notrunc\n"
 	for _, tc := range []struct {
 		name  string
 		data  []byte
@@ -983,33 +984,78 @@ func TestMakeDiskExistingImage(t *testing.T) {
 				t.Fatal(err)
 			}
 			ikernel := filepath.Join(base, "ikernel")
-			if err := os.WriteFile(ikernel, []byte("#!/bin/sh\n: > invoked\n"), 0o755); err != nil {
+			if err := os.WriteFile(ikernel, []byte(formatter), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := makeDisk(filepath.Join(base, "root"), ikernel); (err == nil) != tc.valid {
-				t.Errorf("makeDisk returned %v, want success=%v", err, tc.valid)
+			if err := makeDisk(filepath.Join(base, "root"), ikernel); err != nil {
+				t.Fatalf("makeDisk: %v", err)
 			}
-			if _, err := os.Stat(filepath.Join(base, "invoked")); !os.IsNotExist(err) {
-				t.Errorf("unexpected formatter invocation: %v", err)
+			_, invokedErr := os.Stat(filepath.Join(base, "invoked"))
+			if tc.valid {
+				if !os.IsNotExist(invokedErr) {
+					t.Errorf("unexpected formatter invocation: %v", invokedErr)
+				}
+				after, err := os.Stat(image)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !os.SameFile(before, after) || after.Size() != tc.size || !after.ModTime().Equal(before.ModTime()) {
+					t.Error("existing formatted disk replaced or modified")
+				}
+				f, err := os.Open(image)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				got := make([]byte, len(tc.data))
+				if _, err := f.ReadAt(got, 0); err != nil || !bytes.Equal(got, tc.data) {
+					t.Errorf("disk contents changed: %x, %v", got, err)
+				}
+				return
+			}
+			if invokedErr != nil {
+				t.Errorf("expected formatter invocation to recreate invalid image: %v", invokedErr)
 			}
 			after, err := os.Stat(image)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !os.SameFile(before, after) || after.Size() != tc.size || !after.ModTime().Equal(before.ModTime()) {
-				t.Error("existing disk replaced or modified")
+			if after.Size() != 128<<30 {
+				t.Errorf("recreated disk size = %d, want %d", after.Size(), int64(128<<30))
 			}
-			f, err := os.Open(image)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			got := make([]byte, len(tc.data))
-			if _, err := f.ReadAt(got, 0); err != nil || !bytes.Equal(got, tc.data) {
-				t.Errorf("disk contents changed: %x, %v", got, err)
+			if err := checkDiskHeader(image); err != nil {
+				t.Errorf("recreated disk header invalid: %v", err)
 			}
 		})
 	}
+
+	t.Run("non-regular rejected", func(t *testing.T) {
+		base := t.TempDir()
+		target := filepath.Join(base, "outside")
+		if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		image := filepath.Join(base, "disks", "disk0s1")
+		if err := os.Mkdir(filepath.Dir(image), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, image); err != nil {
+			t.Fatal(err)
+		}
+		ikernel := filepath.Join(base, "ikernel")
+		if err := os.WriteFile(ikernel, []byte(formatter), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := makeDisk(filepath.Join(base, "root"), ikernel); err == nil {
+			t.Fatal("expected error for symlink disk0s1, got nil")
+		}
+		if _, err := os.Stat(filepath.Join(base, "invoked")); !os.IsNotExist(err) {
+			t.Errorf("unexpected formatter invocation: %v", err)
+		}
+		if got, err := os.ReadFile(target); err != nil || string(got) != "keep" {
+			t.Errorf("symlink target modified: %q, %v", got, err)
+		}
+	})
 }
 
 func TestDataCmdSpringBoardPreservesXMLAndRejectsSymlink(t *testing.T) {

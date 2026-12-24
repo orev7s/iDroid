@@ -533,35 +533,32 @@ func makeDisk(root, ikernel string) error {
 	disks := filepath.Join(filepath.Dir(root), "disks")
 	image := filepath.Join(disks, "disk0s1")
 	// An interrupted run can leave a full-size sparse image before newfs_apfs runs.
-	if info, err := os.Stat(image); err == nil {
+	if info, err := os.Lstat(image); err == nil {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%s is not a regular disk image", image)
 		}
-		if err := checkDiskHeader(image); err != nil {
-			return fmt.Errorf("cannot reuse existing %s: %w", image, err)
+		if checkDiskHeader(image) == nil {
+			return nil
 		}
-		return nil
+		if err := os.Remove(image); err != nil {
+			return err
+		}
 	} else if !os.IsNotExist(err) {
 		return err
 	}
 	if err := os.MkdirAll(disks, 0o755); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(image, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o666)
+	f, err := os.Create(image)
 	if err != nil {
 		return err
 	}
-	if err := f.Truncate(128 << 30); err != nil { // sparse
-		// Leave room for a retry, but keep any replacement at this path.
-		created, statErr := f.Stat()
-		current, pathErr := os.Lstat(image)
-		if statErr == nil && pathErr == nil && os.SameFile(created, current) {
-			_ = os.Remove(image)
-		}
-		f.Close()
+	err = f.Truncate(128 << 30) // sparse
+	f.Close()
+	if err != nil {
+		os.Remove(image)
 		return err
 	}
-	f.Close()
 	// A scratch directory of its own: a system booted on this root keeps its state in the
 	// root's directory, and this run must not touch it.
 	scratch := filepath.Join(filepath.Dir(root), "fwprep-scratch")
