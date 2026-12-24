@@ -148,6 +148,12 @@ function pendingTriage(comments, id, env) {
     return triageComments(comments, env).find(comment => comment.body.includes(marker(id, 'pending')));
 }
 
+function logPrefix(filename) {
+    if (filename === 'ikernel.log') return /^ikernel:\s+\S/;
+    if (filename === 'gpu-probe.log') return /^(gpu-host|libidroid_vulkan):\s+\S/;
+    return null;
+}
+
 // LogShare.excerpt emits up to 100 lines per section. A heading or one quoted error
 // on its own is too little to distinguish an excerpt from a description.
 function containsLogs(body) {
@@ -157,9 +163,7 @@ function containsLogs(body) {
     for (const line of body.split(/\r?\n/)) {
         const text = line.trim();
         if (text.startsWith('--- ')) {
-            if (text === '--- ikernel.log ---') prefix = /^ikernel:\s+\S/;
-            else if (text === '--- gpu-probe.log ---') prefix = /^(gpu-host|libidroid_vulkan):\s+\S/;
-            else prefix = null;
+            prefix = logPrefix(/^--- (\S+) ---$/.exec(text)?.[1]);
             remaining = 100;
             matches = 0;
         } else if (prefix && remaining > 0) {
@@ -177,9 +181,32 @@ function rawKernelLog(text) {
     return lines.length === 3 && lines.every(line => /^ikernel:\s+\S/.test(line));
 }
 
+// Reporters also put a filename on its own line just above a fenced excerpt.
+// Only count diagnostics inside the same complete block.
+function fencedLog(text) {
+    let inside = false, prefix, remaining, matches;
+    for (const line of (text ?? '').split(/\r?\n/)) {
+        const content = line.trim();
+        if (content === '```') {
+            if (inside && remaining >= 0 && matches >= 2) return true;
+            if (inside) prefix = null;
+            inside = !inside;
+            remaining = 100;
+            matches = 0;
+        } else if (inside) {
+            if (--remaining >= 0 && prefix?.test(content)) matches++;
+        } else if (content) {
+            const heading = /^`([^`]+)`(?:\s+\(tail(?:, [^()]+)?\))?$/.exec(content);
+            prefix = logPrefix(heading?.[1]);
+        }
+    }
+    return false;
+}
+
 function hasLogs(issue, comments) {
-    return containsLogs(issue.body) || rawKernelLog(parseFields(issue.body).logs)
-        || authorComments(issue, comments).some(comment => containsLogs(comment.body) || rawKernelLog(comment.body));
+    const excerpt = text => rawKernelLog(text) || fencedLog(text);
+    return containsLogs(issue.body) || excerpt(parseFields(issue.body).logs)
+        || authorComments(issue, comments).some(comment => containsLogs(comment.body) || excerpt(comment.body));
 }
 
 // Separate uploads often arrive alphabetically, putting ikernel.log and
