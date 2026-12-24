@@ -13,7 +13,7 @@ sh tests/host/triagelogtest.sh
 # Keep these lists one test per line so concurrent PRs adding host tests do not
 # collide on a single line. PREBUILT_TESTS is sorted; HOST_TESTS preserves the
 # original execution order, and locktest stays last at run time because callers
-# check its final "done" line (and local mode execs it).
+# check its final "done" line.
 PREBUILT_TESTS="
   bluetoothaudiotest
   bluetoothtest
@@ -761,9 +761,23 @@ if [ "$TARGET" = local ]; then
     "build/host/$t"
   done
   build/host/workqtest
-  exec build/host/locktest
+  set -- build/host/locktest
+else
+  push_host_tests
+  for t in $HOST_TESTS; do
+    adb shell "/data/local/tmp/idroid/$t"
+  done
+  set -- adb shell /data/local/tmp/idroid/locktest
 fi
-push_host_tests
-for t in $HOST_TESTS locktest; do
-  adb shell "/data/local/tmp/idroid/$t"
-done
+
+# Earlier tests also print "done". Check only locktest's stdout and keep its exit status.
+lock_log=$(mktemp)
+trap 'rm -f "$lock_log"' EXIT
+status=0
+"$@" >"$lock_log" || status=$?
+cat "$lock_log"
+[ "$status" -eq 0 ] || exit "$status"
+if ! grep -q '^done$' "$lock_log"; then
+  echo "test-host.sh: locktest did not print done" >&2
+  exit 1
+fi
