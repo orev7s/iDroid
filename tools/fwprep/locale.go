@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -308,11 +309,23 @@ func syncPhoneRegion(root string, uk bool, next localeSettings) (bool, error) {
 	return false, nil
 }
 
-// mergePlist sets keys in the dictionary plist at path (made where there is none; one that
-// cannot be read is made anew), keeping its other keys.
+// mergePlist updates a dictionary plist, creating it if missing and leaving unreadable
+// preferences untouched.
 func mergePlist(path string, keys map[string]any) error {
 	doc := map[string]any{}
-	if raw, err := os.ReadFile(path); err == nil {
+	var info os.FileInfo
+	var xattrs map[string][]byte
+	if f, err := os.Open(path); err == nil {
+		defer f.Close()
+		info, err = f.Stat()
+		if err != nil {
+			return err
+		}
+		xattrs = readGuestMetaXattrs(int(f.Fd()))
+		raw, err := io.ReadAll(f)
+		if err != nil {
+			return err
+		}
 		// A file this cannot read as a dictionary is left as it is: rewriting it with only
 		// these keys would lose the rest of its preferences.
 		if _, err := plist.Unmarshal(raw, &doc); err != nil {
@@ -327,6 +340,14 @@ func mergePlist(path string, keys map[string]any) error {
 	for k, val := range keys {
 		doc[k] = val
 	}
+	if info != nil {
+		data, err := plist.Marshal(doc, plist.BinaryFormat)
+		if err != nil {
+			return err
+		}
+		return writeFileAtomicWithXattrs(path, data, info.Mode().Perm(), xattrs)
+	}
+	// For new preferences, let writePlist apply the host umask.
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
