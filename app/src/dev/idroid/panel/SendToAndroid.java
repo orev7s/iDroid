@@ -59,6 +59,7 @@ final class SendToAndroid {
     private Device lastDownloadsDevice;
     private String sinceKey, doneKey;
     private File lastStorage, sendDir, downloadsDir;
+    private long generation;
 
     private SendToAndroid(Context c) {
         context = c.getApplicationContext();
@@ -92,7 +93,7 @@ final class SendToAndroid {
      * not changed for QUIET_MS.
      */
     private static final long QUIET_MS = 5 * 60_000L;
-    private final Set<String> closed = Collections.synchronizedSet(new HashSet<>());
+    private Set<String> closed = Collections.emptySet();
     private FileObserver watch;
     private String watched;  // the folder watch looks at
     private long watchedSince;
@@ -101,7 +102,9 @@ final class SendToAndroid {
     private void watch(File dir) {
         if (dir.getPath().equals(watched)) return;
         if (watch != null) watch.stopWatching();
-        closed.clear();
+        // A retired FileObserver can still deliver a close for the previous tree.
+        Set<String> events = Collections.synchronizedSet(new HashSet<>());
+        closed = events;
         watched = dir.getPath();
         watchedSince = System.currentTimeMillis();
         watch = new FileObserver(watched, FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO | FileObserver.MODIFY
@@ -112,12 +115,12 @@ final class SendToAndroid {
                 if ((event & (FileObserver.DELETE_SELF | FileObserver.MOVE_SELF)) != 0) {
                     // The folder itself went (deleted or renamed in Files): the next look makes
                     // it again and watches the new one.
-                    handler.post(() -> unwatch());
+                    handler.post(() -> { if (watch == this) unwatch(); });
                     return;
                 }
                 if (name == null) return;
-                if ((event & (FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO)) != 0) closed.add(name);
-                else closed.remove(name);  // written to, made, moved away or deleted: not done
+                if ((event & (FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO)) != 0) events.add(name);
+                else events.remove(name);  // written to, made, moved away or deleted: not done
             }
         };
         watch.startWatching();
@@ -127,7 +130,7 @@ final class SendToAndroid {
         if (watch != null) watch.stopWatching();
         watch = null;
         watched = null;
-        closed.clear();
+        closed = Collections.emptySet();
     }
 
     private boolean done(File f) {
@@ -142,8 +145,19 @@ final class SendToAndroid {
     }
 
     private void look() {
-        try {
-            lookOnce();
+        try (BackupAccess.Writer writer = BackupAccess.phone.write()) {
+            if (writer != null) {
+                // Reset on this same handler before a queued scan can use old paths.
+                long current = BackupAccess.phone.generation();
+                if (generation != current) {
+                    unwatch();
+                    sizes.clear();
+                    lastStorage = sendDir = downloadsDir = null;
+                    roots = null;
+                    generation = current;
+                }
+                lookOnce();
+            }
         } catch (RuntimeException e) {
             Log.w(TAG, "send to Android: look failed", e);
         }
