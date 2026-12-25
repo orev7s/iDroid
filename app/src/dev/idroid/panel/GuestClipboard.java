@@ -114,11 +114,19 @@ final class GuestClipboard {
             }
         }
         String text = content == null ? "" : content.toString();
+        BackupAccess.Writer writer = mac ? null : BackupAccess.phone.write();
+        if (!mac && writer == null) {
+            busy = false;
+            Toast.makeText(a, R.string.phone_backup_busy, Toast.LENGTH_SHORT).show();
+            return;
+        }
         new Thread(() -> {
             byte[] reply = new byte[mac ? HEADER + MAC_LIMIT : LIMIT];
             int result;
-            try { result = mac ? exchangeMac(device.home(a), text, reply) : launch(a, text, reply); }
-            catch (IOException | ErrnoException ex) { result = 0; }
+            try (BackupAccess.Writer access = writer) {
+                if (mac) result = exchangeMac(device.home(a), text, reply);
+                else result = launch(a, text, reply);
+            } catch (IOException | ErrnoException ex) { result = 0; }
             final int count = result;
             ui.post(() -> {
                 if (!toGuest && count > HEADER) {
