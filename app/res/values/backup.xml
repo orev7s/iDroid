@@ -26,7 +26,7 @@
     <string name="backup_required">Enter a passphrase on one line, up to 4095 bytes.</string>
     <string name="backup_progress">%1$s transferred. Keep Settings open until this finishes.</string>
     <string name="backup_finishing">Finishing…</string>
-    <string name="backup_busy">Finish the current operation and check that the iPhone is selected.</string>
+    <string name="backup_busy">Close iPhone files in Android apps and wait for other operations to finish.</string>
     <string name="backup_picker_error">Choose a file outside iDroid with the Android file picker.</string>
     <string name="backup_exported">Backup created. Verify the file before relying on it.</string>
     <string name="backup_verified">The file passed integrity and iOS build checks. Restore still requires the original iDroid installation.</string>

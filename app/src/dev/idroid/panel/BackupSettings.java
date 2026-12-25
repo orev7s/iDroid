@@ -23,6 +23,7 @@ final class BackupSettings {
     private final Activity a;
     private final Runnable render;
     private TextView progress;
+    private Button cancel;
 
     BackupSettings(Activity a, Runnable render) {
         this.a = a;
@@ -33,6 +34,7 @@ final class BackupSettings {
         if (progress != null) {
             progress.removeCallbacks(tick);
             progress = null;
+            cancel = null;
             a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
     }
@@ -47,6 +49,7 @@ final class BackupSettings {
             }
             progress.setText(job.finishing ? a.getString(R.string.backup_finishing)
                     : a.getString(R.string.backup_progress, Setup.bytes(job.bytes)));
+            if (job.finishing && cancel != null) cancel.setEnabled(false);
             progress.postDelayed(this, 500);
         }
     };
@@ -59,8 +62,8 @@ final class BackupSettings {
             ui.progress(body, 16).setIndeterminate(true);
             progress = ui.text(body, "", 15, ui.textSecondary, 16);
             progress.post(tick);
-            if (job.action != Action.DISCARD)
-                ui.button(body, a.getString(android.R.string.cancel), v -> {
+            if (job.action != Action.DISCARD && job.action != Action.SWAP && !job.finishing)
+                cancel = ui.button(body, a.getString(android.R.string.cancel), v -> {
                     job.cancel();
                     v.setEnabled(false);
                 });
@@ -123,9 +126,9 @@ final class BackupSettings {
     }
 
     private void confirm(Action action, int warning) {
-        Dialogs.builder(a).setTitle(title(action)).setMessage(warning)
+        Dialogs.danger(Dialogs.builder(a).setTitle(title(action)).setMessage(warning)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(title(action), (d, w) -> start(action, null, new byte[0])).show();
+                .setPositiveButton(title(action), (d, w) -> start(action, null, new byte[0])).show());
     }
 
     private void pick(int request) {
@@ -174,6 +177,7 @@ final class BackupSettings {
                 .setNegativeButton(android.R.string.cancel, null).setPositiveButton(title(action), null).create();
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog.show();
+        if (!action.leavesGuestRunning()) Dialogs.danger(dialog);
         Button button = dialog.getButton(DialogInterface.BUTTON_POSITIVE);
         button.setOnClickListener(v -> {
             String pass = first.getText().toString();
