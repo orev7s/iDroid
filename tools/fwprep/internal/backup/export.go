@@ -135,8 +135,16 @@ func writeArchive(dst io.Writer, data *os.Root, build string, recipient age.Reci
 			if err != nil {
 				return err
 			}
-			if n != info.Size() {
-				return fmt.Errorf("size changed during backup: %s", name)
+			// A detached Android editor fd can outlive its close callback.
+			// Check the open file as part of this walk. This catches observable
+			// changes while reading, not edits made after we move on.
+			after, err := f.Stat()
+			if err != nil {
+				return err
+			}
+			if !os.SameFile(info, after) || n != info.Size() ||
+				after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
+				return fmt.Errorf("file changed during backup: %s", name)
 			}
 		}
 		return nil

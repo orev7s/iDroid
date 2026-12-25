@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"strings"
 	"testing"
+	"time"
 
 	"filippo.io/age"
 	"golang.org/x/sys/unix"
@@ -91,5 +93,48 @@ func TestMemberBudget(t *testing.T) {
 		if err := b.add("data/x"); err != ErrFormatLimit {
 			t.Fatalf("budget %+v: %v", b, err)
 		}
+	}
+}
+
+// A normal editor may overwrite a range without changing the file size.
+// Trigger a write after the first encrypted payload chunk reaches the sink.
+type editingSink struct {
+	bytes.Buffer
+	edit func()
+}
+
+func (w *editingSink) Write(p []byte) (int, error) {
+	n, err := w.Buffer.Write(p)
+	if w.Len() >= 65536 && w.edit != nil {
+		w.edit()
+		w.edit = nil
+	}
+	return n, err
+}
+
+func TestExportRejectsConcurrentEdit(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	must(t, err)
+	defer root.Close()
+	must(t, root.WriteFile("document", make([]byte, 256<<10), 0600))
+	// Use an old mtime so even a coarse filesystem can see the change.
+	past := time.Unix(1000, 0)
+	must(t, root.Chtimes("document", past, past))
+	r, err := age.NewScryptRecipient(testPassword)
+	must(t, err)
+	r.SetWorkFactor(10)
+	sink := &editingSink{edit: func() {
+		f, err := root.OpenFile("document", os.O_WRONLY, 0)
+		must(t, err)
+		_, err = f.WriteAt([]byte("edited"), 200<<10)
+		must(t, err)
+		must(t, f.Close())
+	}}
+	err = writeArchive(sink, root, "24B156", r)
+	if sink.edit != nil || err == nil || !strings.Contains(err.Error(), "changed during backup") {
+		t.Fatalf("edit not detected: %v", err)
+	}
+	if _, err := Verify(bytes.NewReader(sink.Bytes()), "24B156", testPassword, 1<<20); err == nil {
+		t.Fatal("partial output verified")
 	}
 }
