@@ -57,18 +57,24 @@ final class HomeReady {
 
     /** Tells the panel now, and when the file comes. */
     @SuppressWarnings("deprecation")  // FileObserver(File, int) is Android 10's
-    synchronized void start() {
+    synchronized void start(int generation) {
         stop();
         dir.mkdirs();
         observer = new FileObserver(dir.getPath(), FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE | FileObserver.CREATE) {
             @Override
             public void onEvent(int event, String path) {
-                if (NAME.equals(path)) check();
-                else if (REBOOT_REQUEST.equals(path) && (event & FileObserver.MOVED_TO) != 0)
-                    checkRebootRequest();
-                else if (SafeModeNotice.NAME.equals(path)
-                        && (event & (FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE)) != 0)
-                    SafeModeNotice.checkAndShow(activity);
+                synchronized (HomeReady.this) {
+                    if (observer != this) return;
+                    // A queued event must not consume markers or create shares on a replaced volume.
+                    Kernel.report(generation, () -> {
+                        if (NAME.equals(path)) check();
+                        else if (REBOOT_REQUEST.equals(path) && (event & FileObserver.MOVED_TO) != 0)
+                            checkRebootRequest();
+                        else if (SafeModeNotice.NAME.equals(path)
+                                && (event & (FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE)) != 0)
+                            SafeModeNotice.checkAndShow(activity);
+                    });
+                }
             }
         };
         observer.startWatching();
