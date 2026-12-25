@@ -5,12 +5,15 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"filippo.io/age"
+
+	"idroid/tools/fwprep/internal/backup"
 )
 
 func TestBackupOutsideGuest(t *testing.T) {
@@ -58,6 +61,18 @@ func TestBackupNoOverwrite(t *testing.T) {
 	if err != nil || string(got) != "original" {
 		t.Fatal("existing backup changed")
 	}
+	// An invalid build fails after the exclusive create, before encryption.
+	bad := bytes.Replace(version, []byte("24B156"), bytes.Repeat([]byte("X"), 129), 1)
+	if err := os.WriteFile(filepath.Join(sys, "SystemVersion.plist"), bad, 0600); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(base, "partial.age")
+	if err := runBackup("export", guest, output, "", 0, strings.NewReader("test\n")); err == nil {
+		t.Fatal("export accepted oversized build")
+	}
+	if _, err := os.Lstat(output); !os.IsNotExist(err) {
+		t.Fatalf("partial export left behind: %v", err)
+	}
 }
 
 func TestBackupPipe(t *testing.T) {
@@ -98,8 +113,32 @@ func TestBackupPipe(t *testing.T) {
 	if err = stream.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err = runBackup("verify", base, "-", "", 1024, &buf); err != nil {
+	input := buf.Bytes()
+	if err = runBackup("verify", base, "-", "", 1024, bytes.NewReader(input)); err != nil {
 		t.Fatal(err)
+	}
+	parent := t.TempDir()
+	if err = runBackup("stage", base, "-", parent, 1024, bytes.NewReader(input)); err != nil {
+		t.Fatal(err)
+	}
+	dirs, err := os.ReadDir(parent)
+	if err != nil || len(dirs) != 1 || !strings.HasPrefix(dirs[0].Name(), ".idroid-restore-") {
+		t.Fatalf("unexpected stage: %v, %v", dirs, err)
+	}
+	dir := filepath.Join(parent, dirs[0].Name())
+	if build, err := os.ReadFile(filepath.Join(dir, "build")); err != nil || string(build) != "24B156" {
+		t.Fatalf("build marker: %q, %v", build, err)
+	}
+	if data, err := os.Stat(filepath.Join(dir, "data")); err != nil || !data.IsDir() {
+		t.Fatalf("missing staged Data: %v", err)
+	}
+}
+
+func TestBackupExitCode(t *testing.T) {
+	for err, want := range map[error]int{backup.ErrFormatLimit: 20, backup.ErrHardLink: 21, os.ErrExist: 1} {
+		if got := backupExitCode(fmt.Errorf("wrapped: %w", err)); got != want {
+			t.Fatalf("%v: got %d, want %d", err, got, want)
+		}
 	}
 }
 
