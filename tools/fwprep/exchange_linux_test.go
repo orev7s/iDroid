@@ -86,6 +86,13 @@ func TestExchangeData(t *testing.T) {
 	for _, dir := range []string{live, other} {
 		write(filepath.Join(dir, identity), "")
 		reject(args...)
+		raw := string(id.marshal())
+		padded := raw + "\n#" + strings.Repeat("x", 4096-len(raw)-3) + "\n"
+		if _, err := parseDeviceIdentity([]byte(padded)); err != nil {
+			t.Fatalf("invalid boundary fixture: %v", err)
+		}
+		write(filepath.Join(dir, identity), padded)
+		reject(args...)
 		write(filepath.Join(dir, identity), string(id.marshal()))
 	}
 	// A link to the original object still has valid contents. Reject the
@@ -120,6 +127,23 @@ func TestExchangeData(t *testing.T) {
 	write(filepath.Join(other, identity), "# equivalent\n"+strings.ToLower(string(id.marshal())))
 
 	if os.Geteuid() != 0 {
+		// If invalidating the current copy would fail on undo, refuse the
+		// initial swap before changing either copy, including its caches.
+		for _, path := range caches {
+			dir := filepath.Dir(filepath.Join(live, path))
+			if err := os.Chmod(dir, 0500); err != nil {
+				t.Fatal(err)
+			}
+			err := exchangeDataCmd(args)
+			if e := os.Chmod(dir, 0700); e != nil {
+				t.Fatal(e)
+			}
+			if !errors.Is(err, os.ErrPermission) {
+				t.Fatalf("read-only outgoing cache directory: %v", err)
+			}
+			check(live, live, true)
+			check(other, other, true)
+		}
 		// Fail first during cache deletion, then at the exchange itself.
 		for _, dir := range []string{filepath.Dir(filepath.Join(other, caches[0])), saved} {
 			if err := os.Chmod(dir, 0500); err != nil {

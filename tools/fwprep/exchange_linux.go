@@ -65,6 +65,13 @@ func exchangeData(root string) error {
 	if *current != *next {
 		return errExchangeIdentity
 	}
+	// This copy becomes the next rollback candidate. Check permission to
+	// invalidate its existing caches without deleting any active files.
+	if err := visitDataGestaltCaches(live, func(fd int, _ string) error {
+		return unix.Faccessat(fd, ".", unix.W_OK|unix.X_OK, 0)
+	}); err != nil {
+		return fmt.Errorf("check rollback MobileGestalt cache: %w", err)
+	}
 	if err := clearDataMobileGestaltCache(incoming); err != nil {
 		return fmt.Errorf("clear incoming MobileGestalt cache: %w", err)
 	}
@@ -110,7 +117,8 @@ func exchangeIdentity(data *os.File) (*deviceIdentity, error) {
 		return nil, err
 	}
 	defer db.Close()
-	raw, err := readExchangeFile(db, "device-identity", 4096)
+	// kernel/device_id.cpp rejects a full buffer before the next EOF check.
+	raw, err := readExchangeFile(db, "device-identity", 4095)
 	if err != nil {
 		return nil, err
 	}
