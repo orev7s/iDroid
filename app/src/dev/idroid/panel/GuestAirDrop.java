@@ -201,18 +201,26 @@ final class GuestAirDrop {
         try {
             Intent intent = intent(share);
             long current = generation;
-            ui.post(() -> withGuest(current, () -> {
-                boolean opened = open(panel, intent);
-                handler.post(() -> withGuest(current, () -> answer(share, opened)));
-            }));
+            ui.post(() -> {
+                boolean opened;
+                try (BackupAccess.Writer writer = BackupAccess.phone.writeForGuest(current)) {
+                    opened = writer != null && open(panel, intent);
+                }
+                handler.post(() -> {
+                    // This cache belongs to Android, even if the guest changed
+                    // before launch or while the reply was queued.
+                    if (!opened) FirmwareInstall.deleteTree(share);
+                    withGuest(current, () -> answer(share, opened));
+                });
+            });
         } catch (IOException | RuntimeException e) {
             Log.w(TAG, "AirDrop: " + e);
+            FirmwareInstall.deleteTree(share);
             answer(share, false);
         }
     }
 
     private void answer(File share, boolean opened) {
-        if (!opened) FirmwareInstall.deleteTree(share);
         try {
             new File(dir, share.getName() + (opened ? ".opened" : ".failed")).createNewFile();
         } catch (IOException e) {  // iOS stops waiting by itself

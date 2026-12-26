@@ -40,6 +40,7 @@ final class HomeReady {
     private final Runnable onHomeReady;
     private final android.app.Activity activity;
     private FileObserver observer;
+    private PackageReboot reboot;
     private long lastNotifiedStamp = -1L;
 
     HomeReady(Context c, PanelView panel, GuestShare share) {
@@ -59,6 +60,7 @@ final class HomeReady {
     synchronized void start(int generation) {
         stop();
         dir.mkdirs();
+        reboot = new PackageReboot(dir, generation);
         observer = new FileObserver(dir.getPath(), FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE | FileObserver.CREATE) {
             @Override
             public void onEvent(int event, String path) {
@@ -68,7 +70,7 @@ final class HomeReady {
                     Kernel.report(generation, () -> {
                         if (NAME.equals(path)) check();
                         else if (PackageReboot.NAME.equals(path) && (event & FileObserver.MOVED_TO) != 0)
-                            checkRebootRequest(generation);
+                            checkRebootRequest();
                         else if (SafeModeNotice.NAME.equals(path)
                                 && (event & (FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE)) != 0)
                             SafeModeNotice.checkAndShow(activity);
@@ -77,20 +79,22 @@ final class HomeReady {
             }
         };
         observer.startWatching();
-        checkRebootRequest(generation);
+        checkRebootRequest();
         check();
     }
 
     synchronized void stop() {
+        if (reboot != null) reboot.retire();
+        reboot = null;
         share.stop();
         if (observer != null) observer.stopWatching();
         observer = null;
     }
 
-    private synchronized void checkRebootRequest(int generation) {
+    private synchronized void checkRebootRequest() {
         if (observer == null || activity == null || Device.current(activity) != Device.PHONE) return;
-        PackageReboot request = PackageReboot.pending(dir, generation);
-        if (request == null) return;
+        PackageReboot request = reboot;
+        if (!request.pending()) return;
         Context app = activity.getApplicationContext();
         new Thread(() -> {
             // Let pkgd return the command result to Sileo before ending its guest process.
@@ -103,9 +107,8 @@ final class HomeReady {
                 Thread.currentThread().interrupt();
                 return;
             }
-            activity.runOnUiThread(() -> {
-                if (!activity.isFinishing() && !activity.isDestroyed()) activity.recreate();
-            });
+            // The activity can also change after the claim while iOS stops.
+            activity.runOnUiThread(MainActivity::reconnectAfterPackageReboot);
         }, "package guest reboot").start();
     }
 

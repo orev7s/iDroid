@@ -216,6 +216,13 @@ public class MainActivity extends Activity {
         return visible == null ? null : visible.get();
     }
 
+    /** A package restart can outlive the activity that observed the request. */
+    static void reconnectAfterPackageReboot() {
+        MainActivity panel = shown();
+        if (panel != null && panel.phone && !panel.isFinishing() && !panel.isDestroyed()
+                && Device.current(panel) == Device.PHONE) panel.recreate();
+    }
+
     /** Whether it is the screen in use now, from where Android lets it open another. */
     boolean onScreen() {
         return resumed;
