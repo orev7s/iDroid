@@ -487,22 +487,31 @@ public final class AirDropProviderTest {
         check("restored shares are never replayed", !archived.exists()
                 && !liveObserver.watching && panel.started.size() == 1);
 
-        // Stop once before the UI opens and once before its answer reaches iOS.
-        for (int step = 1; step <= 2; step++) {
+        // Change copies before launch, after a successful launch, and after
+        // a failed launch with its reply still queued.
+        for (int step = 1; step <= 3; step++) {
             FileObserver observer = FileObserver.CREATED.get(FileObserver.CREATED.size() - 1);
             String name = "send-delay-" + step;
+            File cached = new File(AirDropProvider.dir(ctx), name);
+            panel.onScreen = step != 3;
+            int launches = panel.started.size();
             File incoming = makeShare(airDir, name);
             Files.write(new File(incoming, "c.jpg").toPath(), new byte[] {3});
             Handler.pending = new ArrayDeque<>();
             observer.onEvent(FileObserver.MOVED_TO, name);
-            for (int i = 0; i < step; i++) Handler.pending.remove().run();
+            Handler.pending.remove().run();  // take the share
+            check("cache populated before launch", new File(cached, "c.jpg").isFile());
+            if (step != 1) Handler.pending.remove().run();  // UI
             check("admit switch between callbacks", access.beginBackup(BackupAccess.Action.SWAP));
             access.endBackup();
             while (!Handler.pending.isEmpty()) Handler.pending.remove().run();
             Handler.pending = null;
-            check("no late launch or reply after switch", panel.started.size() == step
+            boolean opened = step == 2;
+            check("no late launch or reply after switch", panel.started.size() == launches + (opened ? 1 : 0)
                     && !new File(airDir, name + ".opened").exists()
                     && !new File(airDir, name + ".failed").exists());
+            check("keep only a successfully opened transfer",
+                    opened ? new File(cached, "c.jpg").isFile() : !cached.exists());
             GuestAirDrop.start(ctx);
         }
     }
