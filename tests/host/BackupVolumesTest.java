@@ -18,6 +18,7 @@ public final class BackupVolumesTest {
     }
 
     public static void main(String[] args) throws Exception {
+        testReinstall();
         Path home = Files.createTempDirectory("document-volumes");
         File files = home.toFile();
         File record = home.resolve("iphone-backup").toFile();
@@ -70,5 +71,35 @@ public final class BackupVolumesTest {
             Files.delete(home);
         }
         System.out.println("BackupVolumesTest passed");
+    }
+
+    private static void testReinstall() throws Exception {
+        Path home = Files.createTempDirectory("phone-reinstall");
+        Path root = home.resolve("root"), stage = home.resolve("root.new");
+        File files = home.toFile();
+        File folder = BackupVolumes.folder(files);
+        Files.createDirectories(stage.resolve("private/var"));
+        try {
+            BackupVolumes.prepareInstall(files, stage.toFile());
+            Files.move(stage, root);
+            String first = BackupVolumes.documentSuffix(files);
+            check(!first.isEmpty(), "new phone cannot inherit legacy grants");
+            // Reuse the exact same inode to model immediate reuse after removal.
+            Files.move(root, stage);
+            BackupVolumes.prepareInstall(files, stage.toFile());
+            Files.move(stage, root);
+            String second = BackupVolumes.documentSuffix(files);
+            check(!second.isEmpty() && !second.equals(first), "reinstall cannot inherit a grant");
+            Path incoming = Files.createDirectories(home.resolve("saved/data"));
+            BackupVolumes.prepare(files, incoming.getParent().toFile(), true);
+            check(second.equals(BackupVolumes.documentSuffix(files)), "restore keeps installed namespace");
+            check(!second.equals(BackupVolumes.suffix(folder, (long)Files.getAttribute(incoming, "unix:ino"))),
+                    "restore gives incoming data another namespace");
+        } finally {
+            try (java.util.stream.Stream<Path> paths = Files.walk(home)) {
+                for (Path p : (Iterable<Path>)paths.sorted(java.util.Comparator.reverseOrder())::iterator)
+                    Files.delete(p);
+            }
+        }
     }
 }
