@@ -53,11 +53,30 @@ final class BackupVolumes {
         prepare(folder(filesDir), activeInode(filesDir), inode(new File(stage, "data")), fresh);
     }
 
+    // The guest root is about to be published by FirmwareInstall. The same
+    // document path in a new installation must never inherit an old URI grant,
+    // even when a removed root's inode was recycled.
+    static void prepareInstall(File filesDir, File staging) throws IOException {
+        File folder = folder(filesDir);
+        Files.createDirectories(folder.toPath());
+        long fresh = inode(new File(staging, "private/var"));
+        File active = new File(filesDir, "root/private/var");
+        if (Files.notExists(active.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            publish(folder, fresh + " " + UUID.randomUUID() + "\n");
+        } else {
+            prepare(folder, inode(active), fresh, true);
+        }
+    }
+
     private static File record(File folder) { return new File(folder, "document-volumes"); }
 
     private static String namespace(File record, long inode) throws IOException {
         List<String> rows = Files.readAllLines(record.toPath(), StandardCharsets.US_ASCII);
-        if (rows.size() == 2) {
+        if (rows.size() == 1) {
+            Matcher row = ROW.matcher(rows.get(0));
+            if (row.matches() && !LEGACY.equals(row.group(2)) && row.group(1).equals(Long.toString(inode)))
+                return row.group(2);
+        } else if (rows.size() == 2) {
             Matcher a = ROW.matcher(rows.get(0)), b = ROW.matcher(rows.get(1));
             if (a.matches() && b.matches() && !a.group(1).equals(b.group(1)) && !a.group(2).equals(b.group(2))) {
                 if (a.group(1).equals(Long.toString(inode))) return a.group(2);
@@ -85,13 +104,16 @@ final class BackupVolumes {
             namespace(record, incoming); // both sides of an earlier exchange remain known
             return;
         }
+        publish(folder, active + " " + current + "\n" + incoming + " " + UUID.randomUUID() + "\n");
+    }
+
+    private static void publish(File folder, String rows) throws IOException {
         File tmp = new File(folder, "document-volumes.new");
-        String pair = active + " " + current + "\n" + incoming + " " + UUID.randomUUID() + "\n";
         try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(pair.getBytes(StandardCharsets.US_ASCII));
+            out.write(rows.getBytes(StandardCharsets.US_ASCII));
             out.getFD().sync();
         }
-        Files.move(tmp.toPath(), record.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        Files.move(tmp.toPath(), record(folder).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         try (FileChannel dir = FileChannel.open(folder.toPath(), StandardOpenOption.READ)) { dir.force(true); }
     }
 

@@ -160,8 +160,18 @@ final class FirmwareInstall {
             if (exit != 0 || !finished) throw new IOException(lastError != null ? lastError : "fwprep exited with " + exit);
             AndroidFolder.stop(device);
             GuestFiles.cancelAppCryptexBackfill(root);
-            if (root.exists() && !deleteTree(root)) throw new IOException("cannot remove the old " + root);
-            if (!staging.renameTo(root)) throw new IOException("cannot rename " + staging);
+            // Serialize publication with Files lookups. A grant resolved just
+            // before a reinstall must not open the same path on the new phone.
+            boolean phone = device == Device.PHONE;
+            if (phone && !BackupAccess.phone.beginBackup(BackupAccess.Action.INSTALL))
+                throw new IOException("iPhone files are in use");
+            try {
+                if (phone) BackupVolumes.prepareInstall(home, staging);
+                if (root.exists() && !deleteTree(root)) throw new IOException("cannot remove the old " + root);
+                if (!staging.renameTo(root)) throw new IOException("cannot rename " + staging);
+            } finally {
+                if (phone) BackupAccess.phone.endBackup();
+            }
             status.done = total();
             status.phase = Phase.DONE;
             Log.i(TAG, "firmware installed");
