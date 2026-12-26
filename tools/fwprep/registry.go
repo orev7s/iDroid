@@ -534,7 +534,7 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 		physical.children[0].chain = cat(media, "AppleAPFSMedia")
 	}
 	blkDev := &regNode{name: "IOBlockStorageDevice", class: "IOBlockStorageDevice",
-		chain: []string{"IOBlockStorageDevice", "IOService", "IORegistryEntry", "OSObject"},
+		chain:  []string{"IOBlockStorageDevice", "IOService", "IORegistryEntry", "OSObject"},
 		planes: 1, id: id.take(), children: []*regNode{physical}}
 	services = append(services, blkDev)
 
@@ -1196,7 +1196,13 @@ func cacheDir(parent *os.File, name string, rest ...string) (*os.File, error) {
 // Registry refresh is best effort. Exchange must see any invalidation error
 // before it makes the incoming Data volume live.
 func clearDataMobileGestaltCache(data *os.File) error {
-	err := removeGestaltCache(data, "mobile")
+	return visitDataGestaltCaches(data, func(fd int, name string) error {
+		return unix.Unlinkat(fd, name, 0)
+	})
+}
+
+func visitDataGestaltCaches(data *os.File, visit func(int, string) error) error {
+	err := visitGestaltCache(data, "mobile", visit)
 	groups, scanErr := cacheDir(data, "containers", "Shared", "SystemGroup")
 	if groups == nil {
 		return errors.Join(err, scanErr)
@@ -1204,14 +1210,14 @@ func clearDataMobileGestaltCache(data *os.File) error {
 	defer groups.Close()
 	names, scanErr := groups.Readdirnames(-1)
 	for _, name := range names {
-		if e := removeGestaltCache(groups, name); e != nil {
+		if e := visitGestaltCache(groups, name, visit); e != nil {
 			err = errors.Join(err, e)
 		}
 	}
 	return errors.Join(err, scanErr)
 }
 
-func removeGestaltCache(parent *os.File, name string) error {
+func visitGestaltCache(parent *os.File, name string, visit func(int, string) error) error {
 	dir, err := cacheDir(parent, name, "Library", "Caches")
 	if dir == nil {
 		return err
@@ -1222,7 +1228,7 @@ func removeGestaltCache(parent *os.File, name string) error {
 	var st unix.Stat_t
 	err = unix.Fstatat(fd, cache, &st, unix.AT_SYMLINK_NOFOLLOW)
 	if err == nil && st.Mode&unix.S_IFMT == unix.S_IFREG {
-		err = unix.Unlinkat(fd, cache, 0)
+		err = visit(fd, cache)
 	}
 	if err == unix.ENOENT {
 		return nil
