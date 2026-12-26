@@ -393,21 +393,21 @@ public final class IosFiles extends DocumentsProvider {
             }
         }
         try {
-            // Keep the real fd and all parsed mode flags. Android may report close even
-            // while a detached fd or a duplicate is still writable in another process.
-            return ParcelFileDescriptor.open(f, access, new android.os.Handler(android.os.Looper.getMainLooper()),
-                    e -> {
-                        try (BackupAccess.Writer admission = writer) {
-                            if (key != null) {
-                                synchronized (WRITERS) {
-                                    if (WRITERS.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null) == null)
-                                        PLACEHOLDERS.remove(key);
-                                }
-                            }
-                            if (!mac) shared(f);
-                            changed(parent(id));
+            Runnable finished = () -> {
+                try (BackupAccess.Writer admission = writer) {
+                    if (key != null) {
+                        synchronized (WRITERS) {
+                            if (WRITERS.computeIfPresent(key, (k, n) -> n > 1 ? n - 1 : null) == null)
+                                PLACEHOLDERS.remove(key);
                         }
-                    });
+                    }
+                    if (!mac) shared(f);
+                    changed(parent(id));
+                }
+            };
+            if (writer != null) return DocumentWriter.open(f, access, finished);
+            return ParcelFileDescriptor.open(f, access, new android.os.Handler(android.os.Looper.getMainLooper()),
+                    error -> finished.run());
         } catch (IOException | RuntimeException e) {
             if (key != null) {
                 synchronized (WRITERS) {
