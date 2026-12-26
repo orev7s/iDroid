@@ -4,25 +4,25 @@ package dev.idroid.panel;
 
 import java.io.File;
 
-/** A marker belongs to the guest. A panel merely observes it, possibly more than once. */
+/** One watch of the guest's reboot marker. A new panel can watch the same boot. */
 final class PackageReboot {
     static final String NAME = "reboot-request";
     private final File marker;
-    private final int observer;
+    private final int boot;
+    private boolean retired;
 
-    private PackageReboot(File file, int generation) {
-        marker = file;
-        observer = generation;
+    PackageReboot(File directory, int generation) {
+        marker = new File(directory, NAME);
+        boot = generation;
     }
 
-    static PackageReboot pending(File directory, int generation) {
-        File marker = new File(directory, NAME);
-        return marker.isFile() ? new PackageReboot(marker, generation) : null;
-    }
+    boolean pending() { return marker.isFile(); }
 
-    // Called with reboot admission and the boot lock. A stale worker must
-    // leave the marker for the observer that reattached to the live guest.
-    boolean claim(int current) {
-        return observer == current && marker.delete();
+    synchronized void retire() { retired = true; }
+
+    // Called with reboot admission and the boot lock. Serialize only the
+    // claim with retirement, never hold the panel lock while restarting.
+    synchronized boolean claim(int current) {
+        return !retired && boot == current && marker.delete();
     }
 }
