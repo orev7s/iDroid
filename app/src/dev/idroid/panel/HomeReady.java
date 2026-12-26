@@ -96,7 +96,14 @@ final class HomeReady {
         new Thread(() -> {
             // Let pkgd return the command result to Sileo before ending its guest process.
             android.os.SystemClock.sleep(250);
-            if (!Kernel.restartPhoneIfCurrent(app, boot)) return;
+            // Verify and discard leave the requesting guest running. Wait off
+            // the UI thread, then let Kernel recheck which boot owns the request.
+            try (BackupAccess.Writer admission = BackupAccess.phone.awaitReboot()) {
+                if (admission == null || !Kernel.restartPhoneIfCurrent(app, boot)) return;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
             activity.runOnUiThread(() -> {
                 if (!activity.isFinishing() && !activity.isDestroyed()) activity.recreate();
             });
