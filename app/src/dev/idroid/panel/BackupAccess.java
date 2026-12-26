@@ -85,6 +85,14 @@ final class BackupAccess {
         return generation == expected ? write() : null;
     }
 
+    // The running guest can still share while we verify an archive or discard
+    // the inactive copy. Its delayed callbacks belong to one Data tree only.
+    synchronized Writer writeForGuest(long expected) {
+        if (generation != expected || !Action.permitsBoot(active, true)) return null;
+        writers++;
+        return new Writer();
+    }
+
     // Called only by the package reboot worker, without holding Kernel's lock.
     // Recheck the boot generation in Kernel after acquiring the reservation.
     synchronized Writer awaitReboot() throws InterruptedException {
