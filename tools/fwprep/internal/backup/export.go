@@ -6,6 +6,7 @@ package backup
 
 import (
 	"archive/tar"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,18 @@ const manifest = "idroid-data-v1"
 // Use the PAX records directly. archive/tar drops zero-length values from
 // Header.Xattrs, but a present, empty attribute differs from an absent one.
 const xattrPrefix = "SCHILY.xattr."
+
+// PAX forbids '=' in keys, but a guest attribute name may contain it.
+// Keep ordinary names interoperable and use a distinct prefix for those
+// that need encoding. Raw base64 never adds '=' padding.
+const encodedXattrPrefix = "IDROID.xattr64."
+
+func attributeRecord(name string) string {
+	if strings.Contains(name, "=") {
+		return encodedXattrPrefix + base64.RawStdEncoding.EncodeToString([]byte(name))
+	}
+	return xattrPrefix + name
+}
 
 // Export never closes dst. A failed walk must not produce an authenticated
 // end of stream, even if the caller retains the partial output.
@@ -93,16 +106,16 @@ func writeArchive(dst io.Writer, data *os.Root, build string, recipient age.Reci
 		h.Format = tar.FormatPAX
 		// Guest ownership lives in user.idroid.owner, never in the Android UID.
 		h.Uid, h.Gid, h.Uname, h.Gname = 0, 0, "", ""
-		if mode&os.ModeSymlink != 0 {
-			return w.WriteHeader(h)
-		}
-		if st, ok := info.Sys().(*syscall.Stat_t); ok && mode.IsRegular() && st.Nlink > 1 {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && !mode.IsDir() && st.Nlink > 1 {
 			key := inode{uint64(st.Dev), st.Ino}
 			if first, ok := links[key]; ok {
 				h.Typeflag, h.Linkname, h.Size = tar.TypeLink, first, 0
 				return w.WriteHeader(h)
 			}
 			links[key] = h.Name
+		}
+		if mode&os.ModeSymlink != 0 {
+			return w.WriteHeader(h)
 		}
 		f, err := data.Open(name)
 		if err != nil {
@@ -125,7 +138,7 @@ func writeArchive(dst io.Writer, data *os.Root, build string, recipient age.Reci
 			if h.PAXRecords == nil {
 				h.PAXRecords = make(map[string]string)
 			}
-			h.PAXRecords[xattrPrefix+attr] = string(value[:size])
+			h.PAXRecords[attributeRecord(attr)] = string(value[:size])
 		}
 		if err = w.WriteHeader(h); err != nil {
 			return err
