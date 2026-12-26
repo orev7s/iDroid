@@ -90,7 +90,11 @@ final class GuestClipboard {
             return;
         }
         // 设置快捷方式使用独立任务。先展示客体，让用户确认 iOS 粘贴提示。
-        whenFocused(panel -> transfer(panel, false, Device.PHONE));
+        long generation = BackupAccess.phone.generation();
+        whenFocused(panel -> {
+            if (generation == BackupAccess.phone.generation()) transfer(panel, false, Device.PHONE);
+            else busy = false;
+        });
         if (a instanceof MainActivity) {
             if (a.hasWindowFocus()) onPanelFocus((MainActivity) a);
         } else {
@@ -120,6 +124,7 @@ final class GuestClipboard {
             Toast.makeText(a, R.string.phone_backup_busy, Toast.LENGTH_SHORT).show();
             return;
         }
+        long generation = BackupAccess.phone.generation();
         new Thread(() -> {
             byte[] reply = new byte[mac ? HEADER + MAC_LIMIT : LIMIT];
             int result;
@@ -133,10 +138,14 @@ final class GuestClipboard {
                     whenFocused(panel -> {
                         busy = false;
                         if (Device.current(panel) != device || (mac && panel != a)) return;
-                        panel.getSystemService(ClipboardManager.class).setPrimaryClip(
-                                ClipData.newPlainText(mac ? "macOS" : "iOS", new String(reply, HEADER,
-                                        count - HEADER, StandardCharsets.UTF_8)));
-                        Toast.makeText(panel, R.string.clip_ok, Toast.LENGTH_SHORT).show();
+                        // A focus change can defer this reply across a Data exchange.
+                        try (BackupAccess.Writer delivery = mac ? null : BackupAccess.phone.writeIfCurrent(generation)) {
+                            if (!mac && delivery == null) return;
+                            panel.getSystemService(ClipboardManager.class).setPrimaryClip(
+                                    ClipData.newPlainText(mac ? "macOS" : "iOS", new String(reply, HEADER,
+                                            count - HEADER, StandardCharsets.UTF_8)));
+                            Toast.makeText(panel, R.string.clip_ok, Toast.LENGTH_SHORT).show();
+                        }
                     });
                     if (a.hasWindowFocus()) onPanelFocus((MainActivity) a);
                     return;

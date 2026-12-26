@@ -12,7 +12,7 @@ public final class BackupAccessTest {
         }
     }
 
-    public static void main(String[] args) throws InterruptedException {
+    public static void main(String[] args) throws Exception {
         check("ordinary boot and reconnect are allowed", BackupAccess.Action.permitsBoot(null, false)
                 && BackupAccess.Action.permitsBoot(null, true));
         for (BackupAccess.Action action : BackupAccess.Action.values()) {
@@ -30,7 +30,8 @@ public final class BackupAccessTest {
             check("reject overlap", !access.beginBackup(BackupAccess.Action.EXPORT));
             check("keep active action", access.activeAction() == action);
             access.endBackup();
-            if (action == BackupAccess.Action.RESTORE || action == BackupAccess.Action.SWAP) generation++;
+            if (action == BackupAccess.Action.RESTORE || action == BackupAccess.Action.SWAP
+                    || action == BackupAccess.Action.INSTALL) generation++;
             check("volume generation after " + action, access.generation() == generation);
             check("idle", !access.busy() && access.activeAction() == null);
         }
@@ -77,6 +78,41 @@ public final class BackupAccessTest {
         check("no new firmware or sharing work", access.write() == null);
         access.endBackup();
         check("restore retires observers before a scan", access.generation() == beforeDelete + 2);
+
+        long reply = access.generation();
+        try (BackupAccess.Writer current = access.writeIfCurrent(reply)) {
+            check("same-copy reply delivered", current != null);
+            check("delivery holds the copy", !access.beginBackup(BackupAccess.Action.SWAP));
+        }
+        check("switch before focus returns", access.beginBackup(BackupAccess.Action.SWAP));
+        check("no delivery during exchange", access.writeIfCurrent(reply) == null);
+        check("offline work rejects reboot", access.awaitReboot() == null);
+        access.endBackup();
+        check("no old reply after exchange", access.writeIfCurrent(reply) == null);
+
+        for (BackupAccess.Action action : new BackupAccess.Action[]{
+                BackupAccess.Action.VERIFY, BackupAccess.Action.DISCARD}) {
+            check("start " + action, access.beginBackup(action));
+            java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.FutureTask<BackupAccess.Writer> reboot = new java.util.concurrent.FutureTask<>(() -> {
+                synchronized (access) {
+                    entered.countDown();
+                    return access.awaitReboot();
+                }
+            });
+            Thread worker = new Thread(reboot);
+            worker.setDaemon(true);
+            worker.start();
+            entered.await();
+            synchronized (access) {
+                check("delay reboot during " + action, !reboot.isDone());
+                access.endBackup();
+            }
+            try (BackupAccess.Writer permit = reboot.get(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                check("resume package reboot after " + action, permit != null);
+                check("reboot reserved before wakeup", !access.beginBackup(BackupAccess.Action.SWAP));
+            }
+        }
 
         if (failed != 0) {
             System.err.println(failed + " failed");
