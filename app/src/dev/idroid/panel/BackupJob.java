@@ -45,7 +45,8 @@ final class BackupJob {
 
     // Main thread, like the start of DownloadService.
     static boolean start(Context c, Action action, Uri uri, byte[] password) {
-        if (DownloadService.running() || Installer.busy()
+        if (!BackupBuild.ENABLED || action == null || action == Action.INSTALL
+                || DownloadService.running() || Installer.busy()
                 || Device.current(c) != Device.PHONE || !Device.PHONE.installed(c)
                 || !BackupAccess.phone.beginBackup(action)) {
             Arrays.fill(password, (byte) 0);

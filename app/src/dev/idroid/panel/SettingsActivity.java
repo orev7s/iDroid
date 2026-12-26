@@ -313,7 +313,7 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, android.content.Intent data) {
         super.onActivityResult(request, result, data);
-        if (page == Page.BACKUP) backup.picked(request, result, data);
+        if (page == Page.BACKUP && available(page)) backup.picked(request, result, data);
         InstallActivity.picked(this, request, result, data);
         AndroidFolder.picked(this, request, result, data);
     }
@@ -587,7 +587,7 @@ public final class SettingsActivity extends Activity {
     private boolean available(Page p) {
         Device current = Device.current(this);
         switch (p) {
-            case BACKUP: return current == Device.PHONE && current.installed(this);
+            case BACKUP: return BackupBuild.ENABLED && current == Device.PHONE && current.installed(this);
             case CONTROLS: return current.ios() || current == Device.MAC;
             case APPS: return current.supportsIpa() || current == Device.MAC;
             case HARDWARE: return current.ios() || Build.VERSION.SDK_INT >= 37;
@@ -938,9 +938,10 @@ public final class SettingsActivity extends Activity {
                     Page.DEVICE, R.drawable.ic_ui_home_device, grey));
         }
         if (phone && current.installed(this)) {
-            indexSetting(R.string.backup_title,
-                    "export import archive verify switch data delete saved data 备份 验证 恢复", Page.DEVICE,
-                    R.drawable.ic_ui_home_device, grey);
+            if (BackupBuild.ENABLED)
+                indexSetting(R.string.backup_title,
+                        "export import archive verify switch data delete saved data 备份 验证 恢复", Page.DEVICE,
+                        R.drawable.ic_ui_home_device, grey);
             indexSetting(R.string.safe_start,
                     "safe boot launch crash 安全启动 启动失败 崩溃", Page.DEVICE,
                     R.drawable.ic_ui_home_device, grey);
@@ -1475,7 +1476,8 @@ public final class SettingsActivity extends Activity {
         if ((current == Device.PHONE && current.installed(this)) || current == Device.WATCH) g = group(null);
         if (current == Device.PHONE && current.installed(this)) {
             row(g, getString(R.string.safe_start), getString(R.string.safe_detail), v -> safeStart());
-            row(g, getString(R.string.backup_title), getString(R.string.backup_summary), v -> go(Page.BACKUP));
+            if (BackupBuild.ENABLED)
+                row(g, getString(R.string.backup_title), getString(R.string.backup_summary), v -> go(Page.BACKUP));
         }
         if (current == Device.WATCH) {
             // On a wrist by default: a watch on its charger shows Nightstand mode when left alone.
