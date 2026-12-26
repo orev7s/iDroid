@@ -24,11 +24,12 @@ import java.util.Arrays;
 /** The installer worker owns one offline operation, independent of Settings recreation. */
 final class BackupJob {
     enum Result {
-        DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, SAVED, HARD_LINK, LIMIT,
-        EXPORT_FAILED, CREATE_FAILED, OUTPUT_FAILED, DIFFERENT_INSTALLATION
+        DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, UNCHANGED, SWITCH_UNKNOWN, HARD_LINK, LIMIT,
+        EXPORT_FAILED, CREATE_FAILED, OUTPUT_FAILED, DIFFERENT_INSTALLATION, CLEANED, CLEANUP_FAILED
     }
     static volatile BackupJob current;
     final Action action;
+    final boolean cleanupOnly;
     volatile Result result;
     volatile long bytes;
     volatile boolean finishing;
@@ -38,13 +39,25 @@ final class BackupJob {
     private volatile Closeable document;
     private final CancellationSignal signal = new CancellationSignal();
 
-    private BackupJob(Action action) { this.action = action; }
+    private BackupJob(Action action, boolean cleanupOnly) {
+        this.action = action;
+        this.cleanupOnly = cleanupOnly;
+    }
 
-    private static File folder(Context c) { return BackupVolumes.folder(c.getFilesDir()); }
-    static File saved(Context c) { return new File(folder(c), "saved"); }
+    static BackupStorage storage(Context c) {
+        return new BackupStorage(BackupVolumes.folder(c.getFilesDir()));
+    }
+
+    static boolean retryCleanup(Context c) {
+        return start(c, Action.DISCARD, null, new byte[0], true);
+    }
 
     // Main thread, like the start of DownloadService.
     static boolean start(Context c, Action action, Uri uri, byte[] password) {
+        return start(c, action, uri, password, false);
+    }
+
+    private static boolean start(Context c, Action action, Uri uri, byte[] password, boolean cleanupOnly) {
         if (!BackupBuild.ENABLED || action == null || action == Action.INSTALL
                 || DownloadService.running() || Installer.busy()
                 || Device.current(c) != Device.PHONE || !Device.PHONE.installed(c)
@@ -52,7 +65,7 @@ final class BackupJob {
             Arrays.fill(password, (byte) 0);
             return false;
         }
-        BackupJob job = new BackupJob(action);
+        BackupJob job = new BackupJob(action, cleanupOnly);
         current = job;
         try {
             Context app = c.getApplicationContext();
@@ -103,7 +116,8 @@ final class BackupJob {
     }
 
     private Result run(Context c, Uri uri, byte[] password) throws IOException {
-        File base = folder(c), incoming = new File(base, "incoming"), saved = saved(c);
+        BackupStorage storage = storage(c);
+        File base = storage.base, incoming = storage.incoming, saved = storage.saved;
         if (cancelled || Device.current(c) != Device.PHONE || !Device.PHONE.installed(c))
             return Result.FAILED;
         // No claimShare can race this check: shares and the entire backup run on
@@ -114,9 +128,10 @@ final class BackupJob {
                 && !Files.isDirectory(base.toPath(), LinkOption.NOFOLLOW_LINKS)) return Result.FAILED;
         if (action == Action.DISCARD) {
             commit();
-            // Never offer a partially deleted tree for exchange.
-            if (!FirmwareInstall.deleteTree(incoming) || !saved.renameTo(incoming)) return Result.FAILED;
-            return FirmwareInstall.deleteTree(incoming) ? Result.DONE : Result.FAILED;
+            failure = Result.CLEANUP_FAILED;
+            if (cleanupOnly)
+                return storage.cleanup(FirmwareInstall::deleteTree) ? Result.CLEANED : Result.CLEANUP_FAILED;
+            return storage.discard(FirmwareInstall::deleteTree) ? Result.DONE : Result.CLEANUP_FAILED;
         }
         if (!action.leavesGuestRunning()) {
             AndroidFolder.stop(Device.PHONE);
@@ -185,13 +200,19 @@ final class BackupJob {
     }
 
     private Result exchange(Context c) throws IOException {
-        failure = Result.SAVED;
+        failure = Result.SWITCH_UNKNOWN;
+        BackupStorage.Exchange exchange = new BackupStorage.Exchange(
+                new File(c.getFilesDir(), "root/private/var"), new File(storage(c).saved, "data"));
         File devNull = new File("/dev/null");
         Process p = worker(c, "exchange-data").redirectInput(devNull).redirectOutput(devNull).start();
         int status = BackupInput.waitFor(p);
         if (status == 23) return Result.DIFFERENT_INSTALLATION;
-        if (status != 0) return Result.SAVED;
-        return Result.DONE;
+        if (status == 0) return Result.DONE;
+        switch (exchange.outcome()) {
+            case SWITCHED: return Result.DONE;
+            case UNCHANGED: return Result.UNCHANGED;
+            default: return Result.SWITCH_UNKNOWN;
+        }
     }
 
     private void transfer(Context c, ProcessBuilder command, Uri uri, byte[] password, boolean exporting)
