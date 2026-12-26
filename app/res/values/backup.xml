@@ -14,6 +14,10 @@
     <string name="backup_pending_share">Open the current iPhone and let the pending shared app finish installing before restoring or switching data.</string>
     <string name="backup_swap_detail">Exchange the active and saved iPhone data. Switch again to undo.</string>
     <string name="backup_discard">Delete saved data</string>
+    <string name="backup_cleanup">Remove temporary data</string>
+    <string name="backup_cleanup_detail">Free space after an interrupted restore or deletion. Keep your active and saved data.</string>
+    <string name="backup_cleaned">Temporary data removed.</string>
+    <string name="backup_cleanup_failed">Could not finish deleting data. Check available storage and try again.</string>
     <string name="backup_discard_detail">Free storage so you can restore another backup</string>
     <string name="backup_discard_warning">Permanently delete the inactive copy? You will lose the option to switch back. The active iPhone and exported files stay unchanged.</string>
     <string name="backup_swap_warning">This shuts down iOS and swaps the two copies. Unsaved changes in running apps may be lost.</string>

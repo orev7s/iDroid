@@ -23,3 +23,7 @@ and switching data shut down iOS. Keep Settings open until each operation finish
 4. **Switch data** exchanges the active and saved copies. Switch again to undo.
 5. **Delete saved data** permanently removes the inactive copy and makes Restore
    available again. Check the active copy first. Exported files are unchanged.
+
+If a restore or deletion stops partway through, reopen **Backup and restore**.
+Choose **Remove temporary data** to reclaim the space. This only removes
+unpublished work. It keeps both the active and saved copies.

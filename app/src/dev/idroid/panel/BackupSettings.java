@@ -58,7 +58,8 @@ final class BackupSettings {
         BackupJob job = BackupJob.current;
         if (job != null && job.result == null) {
             a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            ui.text(body, a.getString(title(job.action)), 19, ui.textPrimary, 12);
+            ui.text(body, a.getString(job.cleanupOnly ? R.string.backup_cleanup : title(job.action)),
+                    19, ui.textPrimary, 12);
             ui.progress(body, 16).setIndeterminate(true);
             progress = ui.text(body, "", 15, ui.textSecondary, 16);
             progress.post(tick);
@@ -71,12 +72,19 @@ final class BackupSettings {
         }
         if (job != null)
             ui.text(body, a.getString(message(job), Setup.bytes(job.bytes)), 16,
-                    job.result == BackupJob.Result.DONE ? ui.ok : ui.warn, 12);
+                    job.result == BackupJob.Result.DONE || job.result == BackupJob.Result.CLEANED
+                            ? ui.ok : ui.warn, 12);
         ui.paragraph(body, a.getText(R.string.backup_intro));
         LinearLayout group = ui.card(body, null);
         row(ui, group, Action.EXPORT, R.string.backup_export_detail, () -> pick(CREATE));
         row(ui, group, Action.VERIFY, R.string.backup_verify_detail, () -> pick(CHECK));
-        if (BackupJob.saved(a).exists()) {
+        BackupStorage storage = BackupJob.storage(a);
+        if (storage.unfinished())
+            ui.row(group, a.getString(R.string.backup_cleanup), a.getString(R.string.backup_cleanup_detail), v -> {
+                if (!BackupJob.retryCleanup(a)) notice(R.string.backup_busy);
+                else render.run();
+            });
+        if (storage.saved.exists()) {
             group = ui.card(body, a.getString(R.string.backup_local));
             row(ui, group, Action.SWAP, R.string.backup_swap_detail,
                     () -> confirm(Action.SWAP, R.string.backup_swap_warning));
@@ -113,6 +121,8 @@ final class BackupSettings {
             case DIFFERENT_INSTALLATION: return R.string.backup_different_installation;
             case PENDING_SHARE: return R.string.backup_pending_share;
             case CANCELLED: return R.string.backup_cancelled;
+            case CLEANED: return R.string.backup_cleaned;
+            case CLEANUP_FAILED: return R.string.backup_cleanup_failed;
             case SAVED: return R.string.backup_saved;
             case DONE:
                 switch (job.action) {
