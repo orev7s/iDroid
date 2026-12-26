@@ -3,7 +3,13 @@
 package dev.idroid.panel;
 
 /** Process-local gate. Binder calls and close callbacks can run on different threads.
- * A callback tracks its ParcelFileDescriptor, not independent duplicates of the fd. */
+ * A callback tracks its ParcelFileDescriptor, not independent duplicates of the fd.
+ *
+ * A backup checks firmware and installer activity and takes admission on the main
+ * thread before enqueueing work. Use the same installer queue as Installer.between
+ * so a pending IPA cannot change hands during a switch. Release in a finally block
+ * after all worker I/O ends. Firmware publication takes its own exclusive admission.
+ */
 final class BackupAccess {
     enum Action {
         EXPORT, VERIFY, RESTORE, SWAP, DISCARD, INSTALL;
@@ -40,12 +46,24 @@ final class BackupAccess {
     synchronized void endBackup() {
         if (active == Action.RESTORE || active == Action.SWAP || active == Action.INSTALL) dataChanged();
         active = null;
+        notifyAll();
     }
 
     synchronized Writer write() {
         if (busy()) return null;
         writers++;
         return new Writer();
+    }
+
+    synchronized Writer writeIfCurrent(long expected) {
+        return generation == expected ? write() : null;
+    }
+
+    // Called only by the package reboot worker, without holding Kernel's lock.
+    // Recheck the boot generation in Kernel after acquiring the reservation.
+    synchronized Writer awaitReboot() throws InterruptedException {
+        while (active != null && active.leavesGuestRunning()) wait();
+        return write();
     }
 
     final class Writer implements AutoCloseable {
