@@ -515,6 +515,13 @@ final class Kernel {
         return generation;
     }
 
+    /** A queued HomeReady callback must not consume a later boot's markers. */
+    static void report(int boot, Runnable callback) {
+        synchronized (bootLock) {
+            if (boot == generation) callback.run();
+        }
+    }
+
     // Consumed on the phone UI thread. Dismissing the watch must not reopen
     // it on the next focus change, Home Screen notification or recreation.
     /** In a device home: this boot loaded the native clock adapter ("alarms" when it syncs alarms too). */
