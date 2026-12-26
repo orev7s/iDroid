@@ -139,6 +139,7 @@ jobs:
               app/src/dev/idroid/panel/BluetoothInquiry.java|app/src/dev/idroid/panel/BluetoothDiscovery.java|\
               app/src/dev/idroid/panel/BluetoothCarPlay.java|app/src/dev/idroid/panel/BluetoothRfcomm.java|\
               app/src/dev/idroid/panel/BluetoothHandoff.java|app/src/dev/idroid/panel/BootWait.java|\
+              app/src/dev/idroid/panel/BootStats.java|app/src/dev/idroid/panel/Kernel.java|\
               app/src/dev/idroid/panel/CarPlay.java|app/src/dev/idroid/panel/CarPlayRoute.java|\
               app/src/dev/idroid/panel/LocalSocketInput.java|app/src/dev/idroid/panel/LocationLink.java|\
               app/src/dev/idroid/panel/Gpu.java|app/src/dev/idroid/panel/NetworkLink.java|app/src/dev/idroid/panel/PanelView.java|\
@@ -251,6 +252,7 @@ jobs:
             app/src/dev/idroid/panel/CameraLensGeometry.java tests/android/CameraLensGeometryTest.java \
             app/src/dev/idroid/panel/CameraYuv.java tests/android/CameraYuvTest.java \
             app/src/dev/idroid/panel/CameraMetering.java tests/android/CameraMeteringTest.java \
+            app/src/dev/idroid/panel/CameraFlash.java tests/android/CameraFlashTest.java \
             app/src/dev/idroid/panel/ExitSummary.java tests/android/ExitSummaryTest.java \
             app/src/dev/idroid/panel/HapticDetector.java tests/android/HapticDetectorTest.java \
             app/src/dev/idroid/panel/RichTapWorker.java tests/android/RichTapWorkerTest.java \
@@ -272,7 +274,7 @@ jobs:
                      InstallJobsTest MotionAxesTest LocationProvidersTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest PanelOutputTest \
                      VolumeKeysTest RimTouchTest TouchSlotsTest OrientationLockSyncTest IosFileTreeTest SendToAndroidStateTest FirmwareStagingTest \
                      AppCrashesTest PackageRebootTest \
-                     CameraSelectionTest CameraLensGeometryTest \
+                     CameraSelectionTest CameraLensGeometryTest CameraFlashTest \
                      PenStateTest \
                      BackupAccessTest \
                      BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest CameraMeteringTest ExitSummaryTest HapticDetectorTest RichTapWorkerTest NetworkReportTest \
