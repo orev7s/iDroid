@@ -57,7 +57,7 @@ final class SendToAndroid {
     private String roots;  // IosFiles.rootsState at the last look
     private SharedPreferences prefs;
     private Device lastDownloadsDevice;
-    private String sinceKey, doneKey;
+    private SendToAndroidState.DownloadKeys downloadKeys;
     private File lastStorage, sendDir, downloadsDir;
     private long generation;
 
@@ -153,6 +153,7 @@ final class SendToAndroid {
                     unwatch();
                     sizes.clear();
                     lastStorage = sendDir = downloadsDir = null;
+                    lastDownloadsDevice = null;
                     roots = null;
                     generation = current;
                 }
@@ -240,11 +241,18 @@ final class SendToAndroid {
     private void copyDownloads(Device d, File dir) {
         if (prefs == null) prefs = context.getSharedPreferences("send-to-android", Context.MODE_PRIVATE);
         if (d != lastDownloadsDevice) {
+            // Keep each copy's unfinished downloads and watermark together.
+            // The original copy retains the pre-backup preference keys.
+            String suffix;
+            try {
+                suffix = d == Device.PHONE ? BackupVolumes.documentSuffix(context.getFilesDir()) : "";
+            } catch (IOException e) {
+                return; // Never advance another copy's mark on an ambiguous record.
+            }
+            downloadKeys = new SendToAndroidState.DownloadKeys(d.name(), suffix);
             lastDownloadsDevice = d;
-            String device = d.name();
-            sinceKey = "downloads-since:" + device;
-            doneKey = "downloads-done:" + device;
         }
+        String sinceKey = downloadKeys.since, doneKey = downloadKeys.done;
         long since = prefs.getLong(sinceKey, 0);
         if (since == 0) {
             prefs.edit().putLong(sinceKey, System.currentTimeMillis()).apply();
