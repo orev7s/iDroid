@@ -32,10 +32,12 @@ func fixture(t *testing.T) []byte {
 	f, err := root.Open("mobile/note")
 	must(t, err)
 	must(t, unix.Fsetxattr(int(f.Fd()), "user.idroid.mode", []byte{0, 255}, 0))
+	must(t, unix.Fsetxattr(int(f.Fd()), "user.key=with=equals", []byte("attribute value"), 0))
 	must(t, f.Chmod(0444))
 	must(t, f.Close())
 	must(t, root.Link("mobile/note", "mobile/other"))
 	must(t, root.Symlink("/usr/share/zoneinfo/UTC", "timezone"))
+	must(t, root.Link("timezone", "tz"))
 	r, err := age.NewScryptRecipient(testPassword)
 	must(t, err)
 	r.SetWorkFactor(10) // cheap fixtures only
@@ -61,7 +63,7 @@ func TestExport(t *testing.T) {
 	src, err := age.Decrypt(bytes.NewReader(b), id)
 	must(t, err)
 	r := tar.NewReader(src)
-	for _, want := range []string{manifest, "data", "data/mobile", "data/mobile/note", "data/mobile/other", "data/timezone"} {
+	for _, want := range []string{manifest, "data", "data/mobile", "data/mobile/note", "data/mobile/other", "data/timezone", "data/tz"} {
 		h, err := r.Next()
 		must(t, err)
 		if h.Name != want {
@@ -79,6 +81,10 @@ func TestExport(t *testing.T) {
 		case "data/timezone":
 			if h.Typeflag != tar.TypeSymlink || h.Linkname != "/usr/share/zoneinfo/UTC" {
 				t.Fatal("guest symlink followed")
+			}
+		case "data/tz":
+			if h.Typeflag != tar.TypeLink || h.Linkname != "data/timezone" {
+				t.Fatal("symlink inode lost")
 			}
 		}
 	}

@@ -51,7 +51,9 @@ archive immediately after the passphrase line on stdin. Only use trusted backups
 
 The age passphrase recipient encrypts a PAX tar stream. The first entry,
 `idroid-data-v1`, holds the firmware build. Files and directories under `data`
-retain their user attributes. Hard links must remain hard links. Guest symbolic
+retain their user attributes. Names with `=` use an `IDROID.xattr64.` PAX key
+with the unpadded base64 name. Other names use `SCHILY.xattr.`. Hard links to
+files and symbolic links must remain hard links. Guest symbolic
 links are stored as text and may be absolute. Never follow them on the host.
 The walker skips sockets and named pipes, which the guest recreates at runtime.
 The reader limits the tree to one million entries and 128 MiB of member names.

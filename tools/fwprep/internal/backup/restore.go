@@ -4,6 +4,7 @@ package backup
 
 import (
 	"archive/tar"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -128,12 +129,9 @@ func readArchive(src io.Reader, build, password string, limit int64, root *os.Ro
 		if h.Typeflag != tar.TypeReg && h.Size != 0 {
 			return stats, errors.New("unexpected payload on non-file")
 		}
-		for record, value := range h.PAXRecords {
-			key, ok := strings.CutPrefix(record, xattrPrefix)
-			if ok && (!strings.HasPrefix(key, "user.") || len(key) <= 5 || len(key) > 255 ||
-				len(value) > 65536 || (h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir)) {
-				return stats, errors.New("invalid guest attribute")
-			}
+		attrs, err := attributes(h)
+		if err != nil {
+			return stats, err
 		}
 		switch h.Typeflag {
 		case tar.TypeDir, tar.TypeReg:
@@ -142,11 +140,16 @@ func readArchive(src io.Reader, build, password string, limit int64, root *os.Ro
 				return stats, errors.New("invalid guest symlink")
 			}
 		case tar.TypeLink:
-			if seen[h.Linkname] != tar.TypeReg {
-				return stats, errors.New("hard link must refer to an earlier regular file")
+			if prev := seen[h.Linkname]; prev != tar.TypeReg && prev != tar.TypeSymlink {
+				return stats, errors.New("hard link must refer to an earlier file or symlink")
 			}
 		default:
 			return stats, errors.New("unsupported backup entry")
+		}
+		// PAX paths can share storage with the whole extended header, including
+		// large attributes. Retain only the name in seen and dirs.
+		if _, ok := h.PAXRecords["path"]; ok {
+			h.Name = strings.Clone(h.Name)
 		}
 		seen[h.Name] = h.Typeflag
 		stats.Entries++
@@ -164,11 +167,11 @@ func readArchive(src io.Reader, build, password string, limit int64, root *os.Ro
 			err = stageHardLink(root, h.Linkname, h.Name)
 		case tar.TypeDir:
 			if err = root.Mkdir(h.Name, 0700); err == nil {
-				err = writeEntry(root, h, r)
+				err = writeEntry(root, h, r, attrs)
 				dirs = append(dirs, dirMeta{h.Name, h.ModTime})
 			}
 		case tar.TypeReg:
-			err = writeEntry(root, h, r)
+			err = writeEntry(root, h, r, attrs)
 		}
 		if err != nil {
 			return stats, fmt.Errorf("stage %q: %w", h.Name, err)
@@ -200,7 +203,35 @@ func stageHardLink(root *os.Root, target, name string) error {
 	return err
 }
 
-func writeEntry(root *os.Root, h *tar.Header, r io.Reader) (err error) {
+func attributes(h *tar.Header) (map[string]string, error) {
+	var attrs map[string]string
+	for record, value := range h.PAXRecords {
+		key, plain := strings.CutPrefix(record, xattrPrefix)
+		if !plain {
+			raw, ok := strings.CutPrefix(record, encodedXattrPrefix)
+			if !ok {
+				continue
+			}
+			decoded, err := base64.RawStdEncoding.DecodeString(raw)
+			key = string(decoded)
+			if err != nil || attributeRecord(key) != record {
+				return nil, errors.New("invalid encoded attribute name")
+			}
+		}
+		if !strings.HasPrefix(key, "user.") || len(key) <= 5 || len(key) > 255 ||
+			strings.IndexByte(key, 0) >= 0 || len(value) > 65536 ||
+			(h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeDir) {
+			return nil, errors.New("invalid guest attribute")
+		}
+		if attrs == nil {
+			attrs = make(map[string]string)
+		}
+		attrs[key] = value
+	}
+	return attrs, nil
+}
+
+func writeEntry(root *os.Root, h *tar.Header, r io.Reader, attrs map[string]string) (err error) {
 	var f *os.File
 	if h.Typeflag == tar.TypeDir {
 		f, err = root.Open(h.Name)
@@ -224,11 +255,7 @@ func writeEntry(root *os.Root, h *tar.Header, r io.Reader) (err error) {
 		}
 	}
 	// Setting user attributes requires write permission even on an already-open fd.
-	for record, v := range h.PAXRecords {
-		k, ok := strings.CutPrefix(record, xattrPrefix)
-		if !ok {
-			continue
-		}
+	for k, v := range attrs {
 		if err = unix.Fsetxattr(int(f.Fd()), k, []byte(v), 0); err != nil {
 			return err
 		}

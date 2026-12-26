@@ -6,8 +6,10 @@ import (
 	"archive/tar"
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"filippo.io/age"
@@ -21,7 +23,7 @@ func TestStage(t *testing.T) {
 	parent := t.TempDir()
 	dir, got, err := Stage(bytes.NewReader(b), parent, "24B156", testPassword, 12)
 	must(t, err)
-	if got != want || got.Entries != 5 || got.Bytes != 12 {
+	if got != want || got.Entries != 6 || got.Bytes != 12 {
 		t.Fatalf("stats %+v / %+v", got, want)
 	}
 	mobile := filepath.Join(dir, "data/mobile")
@@ -52,10 +54,23 @@ func TestStage(t *testing.T) {
 	if n != 2 || mode != [2]byte{0, 255} {
 		t.Fatal("lost guest mode")
 	}
+	var attr [32]byte
+	n, err = unix.Getxattr(name, "user.key=with=equals", attr[:])
+	must(t, err)
+	if string(attr[:n]) != "attribute value" {
+		t.Fatal("lost attribute with '=' in the name")
+	}
 	dest, err := os.Readlink(filepath.Join(dir, "data/timezone"))
 	must(t, err)
 	if dest != "/usr/share/zoneinfo/UTC" {
 		t.Fatal("symlink changed")
+	}
+	first, err := os.Lstat(filepath.Join(dir, "data/timezone"))
+	must(t, err)
+	second, err := os.Lstat(filepath.Join(dir, "data/tz"))
+	must(t, err)
+	if !os.SameFile(first, second) || second.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("hard-linked symlink became a copy or followed its target")
 	}
 }
 
@@ -121,7 +136,11 @@ func TestRejectUnsafePaths(t *testing.T) {
 		{Name: "/outside", Typeflag: tar.TypeReg},
 		{Name: "data/alias/file", Typeflag: tar.TypeReg},
 		{Name: "data/alias", Typeflag: tar.TypeDir},
-		{Name: "data/link", Typeflag: tar.TypeLink, Linkname: "data/alias"},
+		{Name: "data/link", Typeflag: tar.TypeLink, Linkname: "data"},
+		{Name: "data/link", Typeflag: tar.TypeLink, Linkname: "data/not-yet-written"},
+		{Name: "data/file", Typeflag: tar.TypeReg, PAXRecords: map[string]string{encodedXattrPrefix + "!": "bad"}},
+		{Name: "data/file", Typeflag: tar.TypeReg, PAXRecords: map[string]string{attributeRecord("security.key=x"): "bad"}},
+		{Name: "data/file", Typeflag: tar.TypeReg, PAXRecords: map[string]string{attributeRecord("user.a=\x00b"): "bad"}},
 		{Name: "data/file", Typeflag: tar.TypeReg, Xattrs: map[string]string{"security.test": "bad"}},
 		{Name: "data/file", Typeflag: tar.TypeReg, Xattrs: map[string]string{"security.test": ""}},
 		{Name: "data/file", Typeflag: tar.TypeSymlink, Linkname: "alias", Xattrs: map[string]string{"user.test": ""}},
@@ -152,6 +171,44 @@ func TestRejectUnsafePaths(t *testing.T) {
 		must(t, err)
 		if len(files) != 0 {
 			t.Fatal("partial output left after rejecting unsafe entry")
+		}
+	}
+}
+
+func BenchmarkVerifyPAXPaths(b *testing.B) {
+	var out bytes.Buffer
+	r, err := age.NewScryptRecipient(testPassword)
+	if err != nil {
+		b.Fatal(err)
+	}
+	r.SetWorkFactor(10)
+	stream, err := age.Encrypt(&out, r)
+	if err != nil {
+		b.Fatal(err)
+	}
+	w := tar.NewWriter(stream)
+	write := func(h *tar.Header) {
+		if err := w.WriteHeader(h); err != nil {
+			b.Fatal(err)
+		}
+	}
+	write(&tar.Header{Name: manifest, Size: 1})
+	if _, err := w.Write([]byte("A")); err != nil {
+		b.Fatal(err)
+	}
+	write(&tar.Header{Name: "data", Typeflag: tar.TypeDir})
+	attrs := map[string]string{"user.note": strings.Repeat("x", 3072)}
+	for i := range 4096 {
+		write(&tar.Header{Name: fmt.Sprintf("data/長い名前-%d", i), Typeflag: tar.TypeReg, Xattrs: attrs})
+	}
+	if err := errors.Join(w.Close(), stream.Close()); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.SetBytes(int64(out.Len()))
+	for b.Loop() {
+		if _, err := Verify(bytes.NewReader(out.Bytes()), "A", testPassword, 1); err != nil {
+			b.Fatal(err)
 		}
 	}
 }
