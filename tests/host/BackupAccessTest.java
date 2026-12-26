@@ -2,6 +2,10 @@
 
 package dev.idroid.panel;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
 public final class BackupAccessTest {
     private static int failed = 0;
 
@@ -12,7 +16,49 @@ public final class BackupAccessTest {
         }
     }
 
+    private static void testInstallReservation() throws Exception {
+        BackupAccess access = new BackupAccess();
+        BackupAccess.Writer lookup = access.write();
+        CountDownLatch started = new CountDownLatch(1);
+        FutureTask<Boolean> install = new FutureTask<>(() -> {
+            synchronized (access) {
+                started.countDown();
+                return access.beginInstall(5000);
+            }
+        });
+        Thread worker = new Thread(install);
+        worker.setDaemon(true);
+        worker.start();
+        check("installer started", started.await(5, TimeUnit.SECONDS));
+        synchronized (access) {
+            check("draining a roots lookup", !install.isDone()
+                    && access.activeAction() == BackupAccess.Action.INSTALL);
+            check("no new lookup while draining", access.write() == null);
+            check("no second install", !access.beginInstall(0));
+            lookup.close();
+        }
+        check("installs after lookup", install.get(5, TimeUnit.SECONDS));
+        check("reserved through publication", access.write() == null);
+        access.endBackup();
+        long generation = access.generation();
+        try (BackupAccess.Writer editor = access.write()) {
+            check("editor holds a reservation", editor != null);
+            check("time out before unpacking", !access.beginInstall(1));
+            check("timeout releases reservation", !access.busy() && generation == access.generation());
+            Thread.currentThread().interrupt();
+            try {
+                access.beginInstall(5000);
+                check("interrupt while waiting", false);
+            } catch (InterruptedException expected) {
+                check("interruption releases reservation", !access.busy());
+            }
+        }
+        check("retry when the editor closes", access.beginInstall(0));
+        access.endBackup();
+    }
+
     public static void main(String[] args) throws Exception {
+        testInstallReservation();
         check("ordinary boot and reconnect are allowed", BackupAccess.Action.permitsBoot(null, false)
                 && BackupAccess.Action.permitsBoot(null, true));
         for (BackupAccess.Action action : BackupAccess.Action.values()) {
@@ -93,8 +139,8 @@ public final class BackupAccessTest {
         for (BackupAccess.Action action : new BackupAccess.Action[]{
                 BackupAccess.Action.VERIFY, BackupAccess.Action.DISCARD}) {
             check("start " + action, access.beginBackup(action));
-            java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
-            java.util.concurrent.FutureTask<BackupAccess.Writer> reboot = new java.util.concurrent.FutureTask<>(() -> {
+            CountDownLatch entered = new CountDownLatch(1);
+            FutureTask<BackupAccess.Writer> reboot = new FutureTask<>(() -> {
                 synchronized (access) {
                     entered.countDown();
                     return access.awaitReboot();
@@ -108,7 +154,7 @@ public final class BackupAccessTest {
                 check("delay reboot during " + action, !reboot.isDone());
                 access.endBackup();
             }
-            try (BackupAccess.Writer permit = reboot.get(5, java.util.concurrent.TimeUnit.SECONDS)) {
+            try (BackupAccess.Writer permit = reboot.get(5, TimeUnit.SECONDS)) {
                 check("resume package reboot after " + action, permit != null);
                 check("reboot reserved before wakeup", !access.beginBackup(BackupAccess.Action.SWAP));
             }
