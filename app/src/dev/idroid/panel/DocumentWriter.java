@@ -7,18 +7,25 @@ import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.system.ErrnoException;
 import android.system.Os;
+import android.system.StructStat;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 
 /** Preserve native seek, append and truncate on the descriptor Android gives an editor.
  * The parcel's close signal can arrive before a duplicate or detached fd closes. */
 final class DocumentWriter implements Runnable {
     private static native boolean tryLock(int fd, boolean exclusive);
 
+    // One retained admission, probe and retry per inode, even if an editor keeps
+    // the file open across many saves through other descriptors.
+    private static final Map<String, DocumentWriter> pending = new HashMap<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable finished;
     private ParcelFileDescriptor probe;
+    private String identity;
     private volatile boolean armed;
 
     private DocumentWriter(Runnable finished) { this.finished = finished; }
@@ -31,10 +38,14 @@ final class DocumentWriter implements Runnable {
                     if (watch.armed) watch.run();
                 });
         try {
-            System.loadLibrary("idroidpanel");
+            System.loadLibrary("idroiddocument");
+            StructStat stat = Os.fstat(out.getFileDescriptor());
+            watch.identity = stat.st_dev + ":" + stat.st_ino;
             // Share the lock with other writers. An independent open, not dup(),
             // pins the same inode across renames without keeping the lock alive.
-            if (!tryLock(out.getFd(), false)) throw new IOException("Document is locked");
+            synchronized (pending) {
+                if (!tryLock(out.getFd(), false)) throw new IOException("Document is locked");
+            }
             watch.probe = ParcelFileDescriptor.open(new File("/proc/self/fd/" + out.getFd()),
                     ParcelFileDescriptor.MODE_WRITE_ONLY);
             if ((mode & ParcelFileDescriptor.MODE_TRUNCATE) != 0)
@@ -52,13 +63,21 @@ final class DocumentWriter implements Runnable {
     }
 
     @Override public void run() {
-        // Normally the first attempt succeeds. Only a still-open duplicate
-        // or another holder of this inode's advisory lock needs a retry.
-        if (!tryLock(probe.getFd(), true)) {
-            main.postDelayed(this, 200);
-            return;
+        synchronized (pending) {
+            DocumentWriter waiting = pending.get(identity);
+            if (waiting == null || waiting == this) {
+                if (!tryLock(probe.getFd(), true)) {
+                    pending.put(identity, this);
+                    main.postDelayed(this, 200);
+                    return;
+                }
+                pending.remove(identity);
+            }
+            // Release our exclusive probe before admitting another shared open.
+            // If another probe is waiting, its admission protects every duplicate
+            // on this inode, and this individual save can retire immediately.
+            try { probe.close(); } catch (IOException ignored) { }
         }
-        try { probe.close(); } catch (IOException ignored) { }
         finished.run();
     }
 }
