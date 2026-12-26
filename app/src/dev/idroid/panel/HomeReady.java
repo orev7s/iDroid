@@ -15,7 +15,6 @@ import java.io.File;
  */
 final class HomeReady {
     private static final String NAME = "home-ready";
-    private static final String REBOOT_REQUEST = "reboot-request";
 
     private static File dir(Context c) {
         // Not /var/run: the boot makes that anew, and a watch on the one before sees nothing.
@@ -25,7 +24,7 @@ final class HomeReady {
     /** A new system is about to boot: what the last one said goes. */
     static void forget(Context c) {
         new File(dir(c), NAME).delete();
-        new File(dir(c), REBOOT_REQUEST).delete();
+        new File(dir(c), PackageReboot.NAME).delete();
     }
 
     /** Has the Home Screen of the system that runs been up for `ms`? */
@@ -68,8 +67,8 @@ final class HomeReady {
                     // A queued event must not consume markers or create shares on a replaced volume.
                     Kernel.report(generation, () -> {
                         if (NAME.equals(path)) check();
-                        else if (REBOOT_REQUEST.equals(path) && (event & FileObserver.MOVED_TO) != 0)
-                            checkRebootRequest();
+                        else if (PackageReboot.NAME.equals(path) && (event & FileObserver.MOVED_TO) != 0)
+                            checkRebootRequest(generation);
                         else if (SafeModeNotice.NAME.equals(path)
                                 && (event & (FileObserver.MOVED_TO | FileObserver.CLOSE_WRITE)) != 0)
                             SafeModeNotice.checkAndShow(activity);
@@ -78,7 +77,7 @@ final class HomeReady {
             }
         };
         observer.startWatching();
-        checkRebootRequest();
+        checkRebootRequest(generation);
         check();
     }
 
@@ -88,10 +87,10 @@ final class HomeReady {
         observer = null;
     }
 
-    private synchronized void checkRebootRequest() {
+    private synchronized void checkRebootRequest(int generation) {
         if (observer == null || activity == null || Device.current(activity) != Device.PHONE) return;
-        if (!new File(dir, REBOOT_REQUEST).delete()) return;
-        int boot = Kernel.generation();
+        PackageReboot request = PackageReboot.pending(dir, generation);
+        if (request == null) return;
         Context app = activity.getApplicationContext();
         new Thread(() -> {
             // Let pkgd return the command result to Sileo before ending its guest process.
@@ -99,7 +98,7 @@ final class HomeReady {
             // Verify and discard leave the requesting guest running. Wait off
             // the UI thread, then let Kernel recheck which boot owns the request.
             try (BackupAccess.Writer admission = BackupAccess.phone.awaitReboot()) {
-                if (admission == null || !Kernel.restartPhoneIfCurrent(app, boot)) return;
+                if (admission == null || !Kernel.restartPhoneIfCurrent(app, request)) return;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;

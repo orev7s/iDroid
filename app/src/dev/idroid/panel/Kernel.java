@@ -750,16 +750,18 @@ final class Kernel {
 
     /** Finish a requested restart even if its activity goes away while the guest stops. */
     static synchronized boolean restartPhone(Context c) {
-        return restartPhoneIfCurrent(c, generation);
+        return restartPhoneIfCurrent(c, null);
     }
 
     /** Accept a delayed package reboot only while its original guest boot still owns it. */
-    static synchronized boolean restartPhoneIfCurrent(Context c, int expectedGeneration) {
+    static synchronized boolean restartPhoneIfCurrent(Context c, PackageReboot request) {
+        int expectedGeneration = generation;
         try (BackupAccess.Writer writer = BackupAccess.phone.write()) {
             if (writer == null || shuttingDown) return false;
             synchronized (bootLock) {
                 if (generation != expectedGeneration || Device.current(c) != Device.PHONE
                         || !hasFirmware(c)) return false;
+                if (request != null && !request.claim(generation)) return false;
                 ++generation;  // claim the request before an end watcher can advance this boot
             }
             switchTo(c, Device.PHONE);

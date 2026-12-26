@@ -247,6 +247,7 @@ jobs:
             app/src/dev/idroid/panel/LocalSocketInput.java tests/android/LocalSocketInputTest.java \
             app/src/dev/idroid/panel/BootWait.java tests/android/BootWaitTest.java \
             app/src/dev/idroid/panel/BackupAccess.java tests/host/BackupAccessTest.java \
+            app/src/dev/idroid/panel/PackageReboot.java tests/host/PackageRebootTest.java \
             app/src/dev/idroid/panel/BootStats.java tests/android/BootStatsTest.java \
             app/src/dev/idroid/panel/CameraSelection.java tests/android/CameraSelectionTest.java \
             app/src/dev/idroid/panel/CameraLensGeometry.java tests/android/CameraLensGeometryTest.java \
@@ -277,7 +278,7 @@ jobs:
                      AppCrashesTest \
                      CameraSelectionTest CameraLensGeometryTest \
                      PenStateTest \
-                     BackupAccessTest \
+                     BackupAccessTest PackageRebootTest \
                      BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest CameraMeteringTest ExitSummaryTest HapticDetectorTest RichTapWorkerTest NetworkReportTest \
                      UpdateSiteTest UpdateFeedTest UpdateVersionTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest LockScreenTest CellularMappingTest BluetoothSbcTest BluetoothRfcommTest PinTest; do
             java -cp build/host/java-classes "dev.idroid.panel.$cls"
