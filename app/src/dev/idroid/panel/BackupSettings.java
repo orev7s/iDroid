@@ -123,7 +123,8 @@ final class BackupSettings {
             case CANCELLED: return R.string.backup_cancelled;
             case CLEANED: return R.string.backup_cleaned;
             case CLEANUP_FAILED: return R.string.backup_cleanup_failed;
-            case SAVED: return R.string.backup_saved;
+            case UNCHANGED: return R.string.backup_unchanged;
+            case SWITCH_UNKNOWN: return R.string.backup_switch_unknown;
             case DONE:
                 switch (job.action) {
                     case EXPORT: return R.string.backup_exported;

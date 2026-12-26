@@ -21,6 +21,27 @@ public final class BackupStorageTest {
         return file.delete() || Files.notExists(file.toPath(), LinkOption.NOFOLLOW_LINKS);
     }
 
+    private static void exchange(Path active, Path saved) throws Exception {
+        BackupStorage.Exchange before = new BackupStorage.Exchange(active.toFile(), saved.toFile());
+        check(before.outcome() == BackupStorage.Outcome.UNCHANGED, "worker stopped before exchange");
+        Path moved = Files.move(active, active.resolveSibling("moved"));
+        check(before.outcome() == BackupStorage.Outcome.UNKNOWN, "missing directory");
+        Files.createSymbolicLink(active, moved);
+        check(before.outcome() == BackupStorage.Outcome.UNKNOWN, "linked replacement");
+        Files.delete(active);
+        Files.move(saved, active);
+        Files.createDirectory(saved);
+        check(before.outcome() == BackupStorage.Outcome.UNKNOWN, "only one identity matches");
+        Files.delete(saved);
+        Files.move(moved, saved);
+        check(before.outcome() == BackupStorage.Outcome.SWITCHED, "worker stopped after exchange");
+        check(new BackupStorage.Exchange(active.toFile(), active.toFile()).outcome()
+                == BackupStorage.Outcome.UNKNOWN, "indistinguishable inputs");
+        Files.move(active, moved);
+        Files.move(saved, active);
+        Files.move(moved, saved);
+    }
+
     public static void main(String[] args) throws Exception {
         Path home = Files.createTempDirectory("backup-storage-");
         try {
@@ -29,6 +50,7 @@ public final class BackupStorageTest {
             Path saved = Files.createDirectories(base.resolve("saved/data"));
             Path marker = Files.createFile(active.resolve("keep"));
             Path rollback = Files.createFile(saved.resolve("keep"));
+            exchange(active, saved);
             BackupStorage storage = new BackupStorage(base.toFile());
             check(!storage.unfinished(), "clean install");
             Files.createDirectories(base.resolve("incoming/stage/data"));

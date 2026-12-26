@@ -27,3 +27,7 @@ and switching data shut down iOS. Keep Settings open until each operation finish
 If a restore or deletion stops partway through, reopen **Backup and restore**.
 Choose **Remove temporary data** to reclaim the space. This only removes
 unpublished work. It keeps both the active and saved copies.
+
+An interrupted switch may already have completed. If iDroid cannot confirm
+the outcome, both copies are kept. Start iOS and identify the active copy
+before switching again or deleting either copy.

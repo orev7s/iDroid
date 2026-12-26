@@ -24,7 +24,7 @@ import java.util.Arrays;
 /** The installer worker owns one offline operation, independent of Settings recreation. */
 final class BackupJob {
     enum Result {
-        DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, SAVED, HARD_LINK, LIMIT,
+        DONE, FAILED, CANCELLED, NO_SPACE, PENDING_SHARE, UNCHANGED, SWITCH_UNKNOWN, HARD_LINK, LIMIT,
         EXPORT_FAILED, CREATE_FAILED, OUTPUT_FAILED, DIFFERENT_INSTALLATION, CLEANED, CLEANUP_FAILED
     }
     static volatile BackupJob current;
@@ -200,13 +200,19 @@ final class BackupJob {
     }
 
     private Result exchange(Context c) throws IOException {
-        failure = Result.SAVED;
+        failure = Result.SWITCH_UNKNOWN;
+        BackupStorage.Exchange exchange = new BackupStorage.Exchange(
+                new File(c.getFilesDir(), "root/private/var"), new File(storage(c).saved, "data"));
         File devNull = new File("/dev/null");
         Process p = worker(c, "exchange-data").redirectInput(devNull).redirectOutput(devNull).start();
         int status = BackupInput.waitFor(p);
         if (status == 23) return Result.DIFFERENT_INSTALLATION;
-        if (status != 0) return Result.SAVED;
-        return Result.DONE;
+        if (status == 0) return Result.DONE;
+        switch (exchange.outcome()) {
+            case SWITCHED: return Result.DONE;
+            case UNCHANGED: return Result.UNCHANGED;
+            default: return Result.SWITCH_UNKNOWN;
+        }
     }
 
     private void transfer(Context c, ProcessBuilder command, Uri uri, byte[] password, boolean exporting)
