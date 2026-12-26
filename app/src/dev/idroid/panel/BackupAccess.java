@@ -6,7 +6,7 @@ package dev.idroid.panel;
  * A callback tracks its ParcelFileDescriptor, not independent duplicates of the fd. */
 final class BackupAccess {
     enum Action {
-        EXPORT, VERIFY, RESTORE, SWAP, DISCARD;
+        EXPORT, VERIFY, RESTORE, SWAP, DISCARD, INSTALL;
 
         boolean leavesGuestRunning() { return this == VERIFY || this == DISCARD; }
 
@@ -38,7 +38,7 @@ final class BackupAccess {
     synchronized void dataChanged() { generation++; }
 
     synchronized void endBackup() {
-        if (active == Action.RESTORE || active == Action.SWAP) dataChanged();
+        if (active == Action.RESTORE || active == Action.SWAP || active == Action.INSTALL) dataChanged();
         active = null;
     }
 
