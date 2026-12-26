@@ -150,6 +150,7 @@ final class Kernel {
         // A surviving child can still answer after launchd dies.
         boolean reattach = process == null && panelAnswers(c);
         if (!BackupAccess.Action.permitsBoot(action, running || reattach)) return State.BACKUP_BUSY;
+        if (Device.current(c) == Device.PHONE) GuestAirDrop.start(c);
         if (running) {
             if (Device.current(c).wifiBridge()) WifiLink.start(c);
             return State.RUNNING;
